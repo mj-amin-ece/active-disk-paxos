@@ -1,0 +1,99 @@
+site_name: commpass docs
+site_description: Distributed-algorithms framework with kernel-bypass networking (UDP, AF_XDP, RDMA).
+docs_dir: docs/internal
+use_directory_urls: true
+
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.expand
+    - navigation.indexes
+    - navigation.top
+    - toc.integrate
+    - content.code.copy
+    - content.code.annotate
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.details
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.inlinehilite
+  - pymdownx.snippets
+  - pymdownx.emoji:
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+  - tables
+
+plugins:
+  - search
+
+# `mkdocs build --strict` turns every warning into an error. Anchor
+# validation defaults to `info`, i.e. a broken `#anchor` in an otherwise
+# valid link stays silent. Raise it so a heading rename cannot quietly
+# leave dangling deep links behind.
+validation:
+  anchors: warn
+
+nav:
+  - Home: index.md
+  - Getting Started:
+      - getting-started/index.md
+      - Installation: getting-started/installation.md
+      - Quick start: getting-started/quick-start.md
+      - Two processes on one host: getting-started/two-processes.md
+      - Troubleshooting: getting-started/troubleshooting.md
+      - Build & test: getting-started/build-and-test.md
+      - Browse the docs: getting-started/local-docs.md
+      - Test VM: getting-started/test-vm.md
+      - CloudLab: getting-started/cloudlab.md
+      - Presets: getting-started/presets.md
+  - Programming model:
+      - programming-model/index.md
+      - Lifecycle: programming-model/lifecycle.md
+      - Backends: programming-model/backends.md
+      - Communication primitives and routines: programming-model/communication.md
+      - Kernel-side routines: programming-model/kernel-actions.md
+      - Timers: programming-model/timers.md
+      - Registers: programming-model/registers.md
+      - System configuration: programming-model/system-configuration.md
+      - Shared state: programming-model/state.md
+      - Condition / Update DSL: programming-model/dsl.md
+  - API Reference: api.md
+  - Examples: examples.md
+  - Internals:
+      - internals/index.md
+      - Memory & buffers: internals/memory.md
+      - Network types: internals/net.md
+      - Backend implementations: internals/backends.md
+      - The backends, step by step: internals/backends-walkthrough.md
+      - The loop, step by step: internals/loop-walkthrough.md
+      - The engine, step by step: internals/engine-walkthrough.md
+      - The path of a message: internals/message-path.md
+      - Adding a backend: internals/adding-a-backend.md
+      - XDP architecture: internals/xdp.md
+      - XDP code generation: internals/xdp-codegen.md
+      - Cluster & systems: internals/cluster.md
+      - NIC features: internals/nic.md
+      - Serialization: internals/serialization.md
+      - CPU & isolation: internals/isolation.md
+      - Logging: internals/logging.md
+      - Concurrency model: internals/concurrency.md
+      - Exceptions: internals/exceptions.md
+  - Reference:
+      - reference/index.md
+      - Tests: reference/tests.md
+      - Support matrix: reference/support-matrix.md
+      - Glossary: reference/glossary.md
+      - Records: reference/records.md
+      - Result files: reference/results.md
+      - Algorithms: reference/algorithms.md
+      - Further reading: reference/resources.md

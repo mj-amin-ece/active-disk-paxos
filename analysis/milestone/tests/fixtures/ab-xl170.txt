@@ -1,0 +1,71 @@
+old rep=1 cell=pingpong_auto rc=0 rt_us=7.224
+new rep=1 cell=pingpong_auto rc=2 rt_us=7.258
+old rep=1 cell=pingpong_verify_udp rc=0 rt_us=14.703
+new rep=1 cell=pingpong_verify_udp rc=0 rt_us=12.9645
+old rep=1 cell=pingpong_verify_rdma rc=0 rt_us=1.1025
+new rep=1 cell=pingpong_verify_rdma rc=0 rt_us=1.1265
+old rep=1 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.3615
+new rep=1 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.46525
+old rep=1 cell=vr_f_1_udp rc=0 throughput_ops=16880.5 p50_us=53.922
+new rep=1 cell=vr_f_1_udp rc=0 throughput_ops=13884.1 p50_us=60.959
+old rep=1 cell=vr_f_1_afxdp rc=0 throughput_ops=12826.2 p50_us=74.898
+new rep=1 cell=vr_f_1_afxdp rc=0 throughput_ops=13921.7 p50_us=69.365
+old rep=1 cell=vr_f_1_rdma rc=0 throughput_ops=90226.4 p50_us=10.659
+new rep=1 cell=vr_f_1_rdma rc=0 throughput_ops=90697.4 p50_us=10.598
+new rep=2 cell=pingpong_auto rc=0 rt_us=7.208
+old rep=2 cell=pingpong_auto rc=0 rt_us=7.495
+new rep=2 cell=pingpong_verify_udp rc=0 rt_us=13.719
+old rep=2 cell=pingpong_verify_udp rc=0 rt_us=13.714
+new rep=2 cell=pingpong_verify_rdma rc=0 rt_us=1.196
+old rep=2 cell=pingpong_verify_rdma rc=0 rt_us=1.108
+new rep=2 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.3591
+old rep=2 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.35645
+new rep=2 cell=vr_f_1_udp rc=0 throughput_ops=16919.8 p50_us=54.277
+old rep=2 cell=vr_f_1_udp rc=0 throughput_ops=16294.4 p50_us=54.46
+new rep=2 cell=vr_f_1_afxdp rc=0 throughput_ops=13205.7 p50_us=74.371
+old rep=2 cell=vr_f_1_afxdp rc=0 throughput_ops=13662.6 p50_us=71.758
+new rep=2 cell=vr_f_1_rdma rc=0 throughput_ops=87698.6 p50_us=10.719
+old rep=2 cell=vr_f_1_rdma rc=0 throughput_ops=91016.5 p50_us=10.57
+old rep=3 cell=pingpong_auto rc=0 rt_us=7.232
+new rep=3 cell=pingpong_auto rc=0 rt_us=7.219
+old rep=3 cell=pingpong_verify_udp rc=0 rt_us=14.445
+new rep=3 cell=pingpong_verify_udp rc=0 rt_us=14.9085
+old rep=3 cell=pingpong_verify_rdma rc=0 rt_us=1.165
+new rep=3 cell=pingpong_verify_rdma rc=0 rt_us=1.119
+old rep=3 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.46165
+new rep=3 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.37805
+old rep=3 cell=vr_f_1_udp rc=0 throughput_ops=16873.3 p50_us=51.731
+new rep=3 cell=vr_f_1_udp rc=0 throughput_ops=15045.3 p50_us=50.385
+old rep=3 cell=vr_f_1_afxdp rc=0 throughput_ops=14173.3 p50_us=67.471
+new rep=3 cell=vr_f_1_afxdp rc=0 throughput_ops=13017.1 p50_us=74.12
+old rep=3 cell=vr_f_1_rdma rc=0 throughput_ops=90624.3 p50_us=10.618
+new rep=3 cell=vr_f_1_rdma rc=0 throughput_ops=91131.7 p50_us=10.565
+new rep=4 cell=pingpong_auto rc=0 rt_us=7.296
+old rep=4 cell=pingpong_auto rc=0 rt_us=7.355
+new rep=4 cell=pingpong_verify_udp rc=0 rt_us=16.0865
+old rep=4 cell=pingpong_verify_udp rc=0 rt_us=13.998
+new rep=4 cell=pingpong_verify_rdma rc=0 rt_us=1.1555
+old rep=4 cell=pingpong_verify_rdma rc=0 rt_us=1.1285
+new rep=4 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.29495
+old rep=4 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.36405
+new rep=4 cell=vr_f_1_udp rc=0 throughput_ops=17271.7 p50_us=53.025
+old rep=4 cell=vr_f_1_udp rc=0 throughput_ops=17207.4 p50_us=55.305
+new rep=4 cell=vr_f_1_afxdp rc=0 throughput_ops=12589.5 p50_us=75.687
+old rep=4 cell=vr_f_1_afxdp rc=0 throughput_ops=13449.2 p50_us=71.975
+new rep=4 cell=vr_f_1_rdma rc=0 throughput_ops=89793.8 p50_us=10.712
+old rep=4 cell=vr_f_1_rdma rc=0 throughput_ops=90790.8 p50_us=10.616
+old rep=5 cell=pingpong_auto rc=0 rt_us=7.491
+new rep=5 cell=pingpong_auto rc=0 rt_us=7.204
+old rep=5 cell=pingpong_verify_udp rc=0 rt_us=13.29
+new rep=5 cell=pingpong_verify_udp rc=0 rt_us=9.683
+old rep=5 cell=pingpong_verify_rdma rc=0 rt_us=1.1295
+new rep=5 cell=pingpong_verify_rdma rc=0 rt_us=1.159
+old rep=5 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.3054
+new rep=5 cell=pingpong_verify_window_64_afxdp rc=0 rt_us=1.28175
+old rep=5 cell=vr_f_1_udp rc=0 throughput_ops=16966.5 p50_us=55.853
+new rep=5 cell=vr_f_1_udp rc=0 throughput_ops=17084.2 p50_us=56.029
+old rep=5 cell=vr_f_1_afxdp rc=0 throughput_ops=13215.8 p50_us=73.943
+new rep=5 cell=vr_f_1_afxdp rc=0 throughput_ops=13008.6 p50_us=74.691
+old rep=5 cell=vr_f_1_rdma rc=0 throughput_ops=89155.6 p50_us=10.808
+new rep=5 cell=vr_f_1_rdma rc=0 throughput_ops=89673.6 p50_us=10.574
+done

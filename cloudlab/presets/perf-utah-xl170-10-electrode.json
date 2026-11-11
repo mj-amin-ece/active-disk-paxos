@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "perf-utah-xl170-10-electrode",
+  "description": "10-node CloudLab Utah xl170 for Electrode (NSDI'23) at f=3 with load from several nodes: 7 replicas and 2 or 3 client nodes. The clients run the unmodified `bench/client`: they are not in `config.txt`, and the replicas reply to the source of the packet. It matches `perf-utah-xl170-10-commpass` for the head-to-head comparison at f=3. It runs Ubuntu 20.04 with the mainline kernel 5.8.0, which `just electrode-prepare` installs: the eBPF of Electrode is pinned to 5.8. This is not a commpass cluster: the `commpass_*` and `build_preset` fields are unused. The `electrode-*` recipes and the plays under `ansible/electrode/` provision it.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "Electrode NSDI'23 baseline at f=3 with closed-loop clients on several nodes (`electrode_clients=2` or `3`); diagnosis of the leader ceiling, as a comparison point for commpass",
+  "params": {
+    "node_count": 10,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU20-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

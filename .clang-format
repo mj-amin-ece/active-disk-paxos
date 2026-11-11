@@ -1,0 +1,45 @@
+# The formatter's configuration: the LLVM style, and below only what differs from it. The hook pins the
+# formatter's version (.pre-commit-config.yaml), and that version decides: an editor with another one may differ.
+BasedOnStyle: LLVM
+
+# Lines and indentation.
+ColumnLimit: 120
+TabWidth: 4
+AccessModifierOffset: -1
+IndentCaseLabels: true
+
+# A call or a declaration that does not fit breaks after each argument, not onto one continuation line.
+AllowAllArgumentsOnNextLine: false
+AllowAllParametersOfDeclarationOnNextLine: false
+AlignOperands: DontAlign
+BreakBeforeBinaryOperators: NonAssignment
+# A string literal is kept whole: a message can be searched for.
+BreakStringLiterals: false
+# The option's name before clang-format 19, which every release reads: Ubuntu 24.04's editors run 18.
+AlwaysBreakTemplateDeclarations: Yes
+
+# Every body goes on its own lines, with three exceptions. A one-line function defined inside its class, such as
+# an accessor, stays on one line. So does a one-line lambda passed as an argument, and a short `case` beside its label.
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortLambdasOnASingleLine: Inline
+AllowShortCaseLabelsOnASingleLine: true
+BreakBeforeBraces: Custom
+BraceWrapping:
+  SplitEmptyFunction: false
+# A blank line separates definitions.
+SeparateDefinitionBlocks: Always
+
+# The includes of a file are three sorted blocks, a blank line apart: its own header, the project's headers, then
+# the system's and the libraries'.
+IncludeBlocks: Regroup
+IncludeCategories:
+  - Regex: '^"'
+    Priority: 1
+  - Regex: '^<'
+    Priority: 2
+
+# Spacing.
+SpaceAfterCStyleCast: true
+SpaceAfterTemplateKeyword: false
+SpacesBeforeTrailingComments: 2
+SpacesInContainerLiterals: false

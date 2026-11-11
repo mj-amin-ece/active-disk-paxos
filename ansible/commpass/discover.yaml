@@ -1,0 +1,47 @@
+---
+# Run examples/discover concurrently on every node as a smoke test.
+#
+# Each node binds to the interface bearing its cluster_ip and waits for N-1
+# peers. The task times out if discovery fails (the default is "block
+# forever"; the timeout keeps an automated run sane).
+#
+# The commpass binaries run as root here: probing the XDP support of an
+# interface attaches a small XDP program, which requires CAP_NET_ADMIN +
+# CAP_BPF. `become: true` runs the binary under sudo on each node.
+
+- hosts: all
+  become: true
+  tasks:
+    # CloudLab does NOT rename Linux interfaces to match the manifest's
+    # logical `client_id`; the kernel uses its own PCI-slot naming
+    # (e.g. `enp8s0d1`). The reliable bridge is the IP, which is the
+    # same on both sides. Detect the Linux name per host from cluster_ip.
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Run examples/discover with an N-scaled timeout
+      command:
+        chdir: "{{ base_dir }}"
+        # Pass every peer in the inventory as a name=ip argv entry;
+        # examples/discover.cpp builds its peer list from these. The play uses
+        # `cmd:` (string) rather than `argv:` (list) so Ansible's shell-style
+        # word splitting hands each peer to the binary as a separate argv entry.
+        cmd: >-
+            ./build/{{ build_preset }}/examples/discover
+            {{ iface_lookup.stdout | trim }}
+            {% for h in groups['all'] %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+      # Discovery is N x N pairwise; 180 s is tight at N=8 and overruns at
+      # N=10. Scale with the cluster size (+ a generous floor).
+      async: "{{ [180, 60 * (groups['all'] | length)] | max }}"
+      poll: 5
+      register: discover_out
+
+    - name: Show discover output
+      debug:
+        var: discover_out.stdout_lines

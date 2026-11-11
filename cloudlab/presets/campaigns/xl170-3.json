@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "xl170-3",
+  "description": "3-node CloudLab Utah xl170: Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx at 25 GbE, RoCE, native XDP with AF_XDP zero-copy. It was the SMI-quiet cluster that re-validated the accuracy ladder of the detectors. The r320 campaigns had traced the floor of about 1.2 to 1.5 ms to firmware SMIs on the 2012 Dell nodes. On this later generation the offloaded and one-sided variants were expected to reach their sub-millisecond floors. Three nodes suffice for every false-positive campaign (ring and all-to-all) and are too few for VR at f=2 or more.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "detector accuracy re-validation (the SMI check and the 15-curve gap-histogram campaign); the step-2 features (`timeout_kernel`, kernel-isolated cores) on modern hardware",
+  "served": "The detectors' three-node re-validation.",
+  "params": {
+    "node_count": 3,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,97 @@
+---
+# launch: the start time, the probes before, the stragglers of a previous run
+# reaped, this host's background programs started.
+- name: Validate the role's inputs
+  run_once: true
+  assert:
+    that:
+      - run_play | length > 0
+      - run_name | length > 0
+      - run_hosts | length > 0
+    fail_msg: "commpass_run: run_play='{{ run_play }}' run_name='{{ run_name }}' run_hosts={{ run_hosts }} (all three are required)"
+
+- name: Record the start time (the controller's clock)
+  run_once: true
+  set_fact:
+    run_started: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+
+# On run_hosts, or on every host of the play when run_reap_scope is `all`. A
+# host outside this run's slice may still carry a process from an earlier run
+# with a larger node_count. A stray replica answering on the wire is exactly
+# what a register play must clear. A detector session sharing the
+# inventory with others must not touch theirs. The same holds for the reap.
+# The kill names every commpass example, not only run_name. Every program
+# binds the same port, so a leftover of another play is just as much in the
+# way. A replica a failed dsm.yaml leaves on a node makes the server of the
+# next load.yaml die on "Failed to bind socket". The matrix reaps the same way
+# before a cell. The kill waits for the processes to be gone (SIGTERM, then
+# SIGKILL after 5 s). A red play ends before its reap (any_errors_fatal) and
+# its programs serve on, and a launch right behind the SIGTERM would find the
+# port still bound. The pattern's bracket keeps the shell running this script
+# out of the match.
+- name: Kill any stale commpass example of a previous run (and wait for it to be gone)
+  shell: |
+    pkill -f '[/]examples/' || true
+    for i in $(seq 1 50); do pgrep -f '[/]examples/' > /dev/null || exit 0; sleep 0.1; done
+    pkill -9 -f '[/]examples/' || true
+    sleep 0.5
+    true
+  changed_when: false
+  when: run_reap_scope == 'all' or inventory_hostname in run_hosts
+
+# The play's own tasks see no role default, so what a play reads back is left
+# as facts: the log directory and this host's log paths. A kill timed from a
+# replica's DSM-READY line reads them, and so does a fail message naming the
+# log. The list is built by appending in a loop. A template with text around
+# its expressions renders to a string however much it looks like a list
+# (ansible-core 2.19). A fact that is a string where a list is read is a
+# silent "[".
+- name: Leave the log directory as a fact
+  set_fact:
+    run_log_dir: "{{ run_log_dir }}"
+    run_logs: []
+  when: inventory_hostname in run_hosts
+
+- name: Leave this host's log paths as a fact (one per background command)
+  set_fact:
+    run_logs: "{{ run_logs + [run_log_dir ~ '/' ~ run_name ~ '-' ~ idx ~ '.log'] }}"
+  loop: "{{ run_background_cmds }}"
+  loop_control:
+    index_var: idx
+    label: "{{ run_name }}-{{ idx }}"
+  when: inventory_hostname in run_hosts
+
+- name: Snapshot the CPU counters before the run, at the launch
+  shell: "grep '^cpu' /proc/stat"
+  register: run_cpu_before
+  changed_when: false
+  when: run_probes | bool and run_probe_before == 'launch' and inventory_hostname in run_hosts
+
+# Realtime-clock health per node: cross-node deltas in a parser are only as
+# good as NTP. systemd-timesyncd's status gives the last offset.
+- name: Capture the clock-sync state
+  shell: "timedatectl timesync-status 2>/dev/null | grep -E 'Offset|Server' || timedatectl show -p NTPSynchronized || true"
+  register: run_ntp
+  changed_when: false
+  failed_when: false
+  when: run_probes | bool and run_probe_before == 'launch' and inventory_hostname in run_hosts
+
+- name: Make the log directory and clear this host's logs from a previous run
+  shell: "mkdir -p {{ run_log_dir }} && rm -f {{ run_log_dir }}/{{ run_name }}-*.log"
+  changed_when: false
+  when: inventory_hostname in run_hosts
+
+# One line-buffered process per command line, detached from the play's SSH
+# session; its stdout and stderr land in <run_log_dir>/<run_name>-<i>.log. One
+# script starts all the processes of a host, milliseconds apart, not one task
+# each. The header of abd_ycsb.yaml explains the launch window: the client
+# processes of a host must land in one discovery window and stay concurrent.
+- name: Launch the background {{ run_name }} programs of this host ({{ run_background_cmds | length }})
+  shell: |
+    cd {{ base_dir }}
+    {% for cmd in run_background_cmds %}
+    setsid nohup stdbuf -oL -eL {% if run_env | string | length > 0 %}env {{ run_env }} {% endif %}{% if run_rt_prio | string | length > 0 %}chrt -f {{ run_rt_prio }} {% endif %}{% if run_pin_core | string | length > 0 %}taskset -c {{ run_pin_core }} {% endif %}{% if run_wrapper | string | length > 0 %}{{ run_wrapper }} {% endif %}{{ cmd }} > {{ run_log_dir }}/{{ run_name }}-{{ loop.index0 }}.log 2>&1 &
+    {% endfor %}
+    true
+  changed_when: true
+  when: inventory_hostname in run_hosts and run_background_cmds | length > 0

@@ -1,0 +1,46 @@
+---
+# Clone commpass from a git repo and build with the configured CMake preset.
+#
+# This is the "no local dev box" variant of deploy.yaml + build.yaml. It's
+# what cloudlab/profile.py's auto-bootstrap startup script invokes, and
+# what an artifact-evaluation reviewer runs to set up the cluster from
+# scratch. The local-dev path uses deploy.yaml + build.yaml instead.
+#
+# Variables expected:
+# - base_dir: where to clone the repo (default /local/commpass).
+# - commpass_repo: git URL (default upstream).
+# - commpass_branch: branch / tag / commit (default dev).
+# - build_preset: CMake preset to configure + build (default release).
+
+- hosts: all
+  tasks:
+    - name: Ensure base_dir's parent exists
+      become: true
+      file:
+        path: "{{ base_dir | dirname }}"
+        state: directory
+        mode: '0755'
+
+    - name: Make base_dir's parent world-writable (for /local/ on CloudLab)
+      become: true
+      file:
+        path: "{{ base_dir | dirname }}"
+        mode: '0777'
+      when: base_dir | dirname == '/local'
+
+    - name: Clone {{ commpass_repo | default('https://github.com/swystems/commpass.git') }} @ {{ commpass_branch | default('dev') }}
+      git:
+        repo:    "{{ commpass_repo   | default('https://github.com/swystems/commpass.git') }}"
+        version: "{{ commpass_branch | default('dev') }}"
+        dest:    "{{ base_dir }}"
+        force:   yes
+
+    - name: Configure with cmake preset {{ build_preset | default('release') }}
+      command:
+        chdir: "{{ base_dir }}"
+        cmd:   "cmake --preset {{ build_preset | default('release') }}"
+
+    - name: Build with cmake preset {{ build_preset | default('release') }}
+      command:
+        chdir: "{{ base_dir }}"
+        cmd:   "cmake --build --preset {{ build_preset | default('release') }} -j {{ ansible_facts.processor_vcpus | default(4) }}"

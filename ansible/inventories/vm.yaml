@@ -1,0 +1,13 @@
+# Static half of the VM inventory. The SSH half (ansible_host, port, key) is
+# vm/.vagrant/provisioners/ansible/inventory/vagrant_ansible_inventory, which
+# `vagrant up` regenerates; `just vm-play` passes both with -i.
+all:
+  hosts:
+    node1: { cluster_ip: 10.10.0.10 }
+    node2: { cluster_ip: 10.10.0.11 }
+    node3: { cluster_ip: 10.10.0.12 }
+    node4: { cluster_ip: 10.10.0.13 }
+  vars:
+    base_dir: /vagrant            # the repo, rsynced by Vagrant (build/ excluded)
+    cluster_interface: eth1       # the private_network NIC in the bento box
+    build_preset: debug

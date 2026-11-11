@@ -1,0 +1,70 @@
+---
+# Opt-in NIC/CPU tuning A/B switch for the commpass cluster. The tuning itself
+# is the `nic_tuning` role under ansible/roles/, shared with the Electrode
+# baseline. The latency floors of the two systems are therefore compared on
+# equal footing by construction.
+#
+# Never run by prepare/bootstrap: the untuned node state is the measurement
+# baseline of the project. This play exists to switch a cluster between the
+# two states explicitly.
+#
+# - `-e nic_tuning=tuned`: record the stock state (first run only), then apply
+#   the Electrode-equivalent tuning.
+# - `-e nic_tuning=default`: restore the recorded stock state (`stock` says
+#   the same, the word of the shield play for its restore).
+#
+# Tuned state (the role's `tuned`, as electrode/configure.yaml applies it too):
+# - socket/backlog sysctls up (rmem/wmem 32M default / 128M max, backlog 300k)
+# - MTU 3000
+# - interrupt coalescing off (rx/tx-usecs 0, rx/tx-frames 1; and adaptive off
+#   where the NIC has the switch: mlx4 has not, virtio_net only for RX)
+# - single combined channel + every NIC IRQ pinned to CPU 0
+# - irqbalance stopped
+# - CPU governor = performance
+#
+# Deviation from Electrode: Electrode keeps its client multi-queue because its
+# client runs one OS thread per logical client. The commpass client is a
+# single event-loop thread (architecturally a replica), so every node gets the
+# same single-queue + IRQ->CPU0 treatment. This also makes the play
+# f-independent.
+#
+# Default state: whatever the record /var/lib/commpass/tune-default.json
+# holds, taken the first time this play ran on the node. A list of constants
+# would be one cluster's, and could not undo mlx4's separate rx/tx channel
+# counts. A node that was tuned before the record existed has no stock record:
+# reboot it (ethtool settings do not survive a reboot) and run the play again.
+# The file /var/lib/commpass/tune-state holds the last state applied; the
+# capabilities probe reports it.
+#
+# Like Electrode's tuning this is NOT persistent across reboots. AF_XDP is
+# compatible with `combined 1`: commpass binds its XSK to queue 0 and
+# ntuple-steers its flow there (src/backends/afxdp/backend.cpp). MTU 3000
+# also raises the RoCE path MTU 1024 -> 2048 (harmless for small messages).
+# Run only while the cluster is idle (no XDP attached, no runs in flight).
+
+- hosts: all
+  become: true
+  vars:
+    nic_tuning: tuned
+  tasks:
+    - name: Validate nic_tuning value
+      ansible.builtin.assert:
+        that: nic_tuning in ['tuned', 'default', 'stock']
+        fail_msg: "nic_tuning must be 'tuned', 'default' or 'stock' (the shield play's word for the restore), got '{{ nic_tuning }}'"
+
+    - name: Detect Linux interface bearing cluster_ip
+      ansible.builtin.shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: "Apply the tuning role (every commpass node is a replica: single queue, IRQs on CPU 0)"
+      ansible.builtin.include_role:
+        name: nic_tuning
+      vars:
+        nic_tuning_iface: "{{ iface_lookup.stdout | trim }}"
+        nic_tuning_state: "{{ 'default' if nic_tuning == 'stock' else nic_tuning }}"
+        nic_tuning_queues: single

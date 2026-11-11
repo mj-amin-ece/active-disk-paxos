@@ -1,0 +1,218 @@
+---
+# Install the toolchain and commpass dependencies on every node: a CloudLab
+# cluster, or the Vagrant test cluster (vm/Vagrantfile runs this same play
+# with `vm: true`). Idempotent: safe to rerun.
+#
+# - `vm: false`: the CloudLab path, the HWE kernel (>= 6.17, the mlx5 AF_XDP fix).
+# - `vm: true`: the Vagrant path. It keeps the box kernel and adds Soft-RoCE
+#   (rdma_rxe on eth1), so the RDMA backend, the one-sided register plane and
+#   the atomics run without hardware.
+
+- hosts: all
+  become: true
+  vars:
+    vm: false
+  tasks:
+    - name: Update apt cache
+      apt:
+        update_cache: yes
+        cache_valid_time: 3600
+
+    - name: Confirm g++-13 will be available (Ubuntu 24.04+ ships it in main)
+      fail:
+        msg: >-
+          This playbook assumes Ubuntu 24.04 or newer, where g++-13 is in
+          'main'. On 22.04 (Jammy), add the ubuntu-toolchain-r/test PPA
+          first (via deb822_repository) or upgrade the base image.
+      when: ansible_facts["distribution"] == "Ubuntu"
+            and ansible_facts["distribution_version"] is version("24.04", "<")
+
+    - name: Install build toolchain
+      apt:
+        pkg:
+          - build-essential
+          - g++-13
+          - cmake
+          - ninja-build
+          - mold
+          - clang
+          - git
+          - pkg-config
+          - gcc-multilib
+          - rsync
+
+    - name: Install commpass runtime + dev dependencies
+      apt:
+        pkg:
+          - libfmt-dev
+          - libxdp-dev
+          - libbpf-dev
+          - libcgroup-dev
+          - libibverbs-dev
+          - liburing-dev # the io_uring example backend
+          - librdmacm-dev
+          - rdma-core
+          - ibverbs-utils
+          - rdmacm-utils
+          - infiniband-diags
+          - perftest
+
+    # CloudLab's original Ubuntu 24.04 image ships kernel 6.8, whose mlx5
+    # driver has an AF_XDP RX-path bug. Under sustained high RX (f>=2,
+    # load>=64) the XSK fill ring drains and the driver NULL-derefs in
+    # mlx5e_post_rx_wqes (kernel panic, node down) instead of dropping.
+    # Kernel 6.17 (HWE) fixes it: the driver degrades gracefully, and AF_XDP
+    # f=2 rises from ~91k to ~143k. The requirement is a minimum: any kernel
+    # >= 6.17 keeps the fix (newer image refreshes boot 7.x). GRUB_DEFAULT=0
+    # boots the newest kernel, so a plain reboot picks up the HWE install.
+    # Idempotent: the upgrade + reboot only run if the running kernel is older
+    # than 6.17.
+    - name: Read currently running kernel
+      command: uname -r
+      register: uname_r
+      changed_when: false
+
+    - name: Install the HWE kernel and reboot into it (mlx5 AF_XDP RX fix, needs >= 6.17)
+      when: not (vm | bool) and uname_r.stdout.split('-')[0] is version('6.17', '<')
+      block:
+        - name: Install the HWE kernel image + headers
+          apt:
+            pkg:
+              - linux-image-generic-hwe-24.04
+              - linux-headers-generic-hwe-24.04
+            update_cache: yes
+
+        - name: Reboot into the HWE kernel
+          reboot:
+            reboot_timeout: 600
+
+        - name: Re-read kernel after reboot
+          command: uname -r
+          register: uname_after
+          changed_when: false
+
+        - name: Fail if still below 6.17 after reboot
+          fail:
+            msg: "Expected kernel >= 6.17 after reboot, got '{{ uname_after.stdout }}'"
+          when: uname_after.stdout.split('-')[0] is version('6.17', '<')
+
+    # The running kernel's perf, for the profiles (`analysis/milestone/profile.sh`, the `run_wrapper` of the run
+    # role). Ubuntu's /usr/bin/perf is a wrapper that needs linux-tools-<kernel>, so the package is the
+    # kernel's, read after the upgrade above settled it. Hardware only: the VM is not profiled.
+    - name: Read the running kernel, for its perf
+      command: uname -r
+      register: uname_for_perf
+      changed_when: false
+      when: not (vm | bool)
+    - name: Install the running kernel's perf (linux-tools)
+      apt:
+        name: "linux-tools-{{ uname_for_perf.stdout }}"
+      when: not (vm | bool)
+    - name: Wire /usr/local/lib into ldconfig search path
+      blockinfile:
+        path: /etc/ld.so.conf.d/local.conf
+        block: |
+          /usr/local/lib
+          /usr/local/lib64
+        state: present
+        create: yes
+
+    - name: Refresh ldconfig
+      command: ldconfig
+      changed_when: false
+
+    - name: Make hostname matching commpass's expectations
+      hostname:
+        name: "{{ inventory_hostname }}"
+
+    - name: Ensure /etc/hosts has every cluster peer
+      lineinfile:
+        path: /etc/hosts
+        line: "{{ hostvars[item].cluster_ip }} {{ item }}"
+        regexp: "^[^#]*\\s{{ item }}\\s*$"
+        state: present
+      loop: "{{ groups['all'] }}"
+      # Skip when cluster_ip is unset (e.g. auto-bootstrap via the CloudLab
+      # profile's localhost startup script, which has no per-host inventory
+      # vars yet) or is still the placeholder.
+      when:
+        - hostvars[item].cluster_ip is defined
+        - hostvars[item].cluster_ip != 'FILL_ME_IN'
+
+    # --- Soft-RoCE: RDMA verbs over the private network without hardware ----
+    # rdma_rxe ships in linux-modules-extra on Ubuntu's generic kernel. The
+    # rxe device is bound to eth1 (the Vagrant private_network NIC); commpass
+    # finds it through the GID-to-netdev rule (docs/internal/internals/nic.md).
+    - name: Kernel modules that hold rdma_rxe (VM)
+      when: vm | bool
+      apt:
+        pkg:
+          - "linux-modules-extra-{{ ansible_kernel }}"
+
+    - name: Load rdma_rxe at boot (VM)
+      when: vm | bool
+      copy:
+        dest: /etc/modules-load.d/rdma_rxe.conf
+        content: "rdma_rxe\n"
+
+    - name: Load rdma_rxe now (VM)
+      when: vm | bool
+      command: modprobe rdma_rxe
+      changed_when: false
+
+    - name: Soft-RoCE device on eth1, created at boot after the network is up (VM)
+      when: vm | bool
+      copy:
+        dest: /etc/systemd/system/rxe-link.service
+        content: |
+          [Unit]
+          Description=Soft-RoCE (rxe) device on eth1
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/bin/sh -c 'rdma link show | grep -q "netdev eth1" || rdma link add rxe0 type rxe netdev eth1'
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable and start rxe-link (VM)
+      when: vm | bool
+      systemd:
+        name: rxe-link
+        enabled: yes
+        state: started
+        daemon_reload: yes
+
+    # --- AF_XDP without flow steering: one RX queue ------------------------
+    # virtio has no ntuple steering and four queues (vm/Vagrantfile). An XSK
+    # bound to queue 0 would see only the flows RSS places there, which the
+    # library refuses. One queue is the honest state for a NIC without
+    # steering, the same the tuning play gives the r320.
+    - name: One RX queue on eth1 at boot (VM; AF_XDP binds queue 0 and virtio has no flow steering)
+      when: vm | bool
+      copy:
+        dest: /etc/systemd/system/afxdp-queues.service
+        content: |
+          [Unit]
+          Description=Single RX queue on eth1 (AF_XDP without flow steering, audit F-3.2)
+          After=network-online.target
+          Wants=network-online.target
+
+          [Service]
+          Type=oneshot
+          RemainAfterExit=yes
+          ExecStart=/usr/sbin/ethtool -L eth1 combined 1
+
+          [Install]
+          WantedBy=multi-user.target
+
+    - name: Enable and start afxdp-queues (VM)
+      when: vm | bool
+      systemd:
+        name: afxdp-queues
+        enabled: yes
+        state: started
+        daemon_reload: yes

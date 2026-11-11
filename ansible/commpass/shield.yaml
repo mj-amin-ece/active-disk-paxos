@@ -1,0 +1,94 @@
+---
+# The boot shield: isolcpus=, nohz_full= and rcu_nocbs= for a core range through grub, with rcu_nocb_poll.
+# That is what no isolation level can do from inside a process (the per-CPU kernel threads, the scheduler
+# tick). The play reboots only when the boot line changed. It then moves the workqueues off the shielded
+# cores and makes the RT runtime unlimited, the provisioning of the paper's tuned detectors. Those two
+# settings do not survive a reboot: run the play again after one. `-e shield_cores=2-19` shields the range,
+# and `-e shield_cores=stock` restores the boot line and the two settings. The state is recorded in
+# /var/lib/commpass/shield-state. The capabilities probe reports /sys/devices/system/cpu/isolated as the
+# `isolated cores` of the matrix header. Idempotent: a boot line that already says so is not rewritten.
+# The words go at the start of the value of GRUB_CMDLINE_LINUX_DEFAULT. Grub reads a `;` in the line as the
+# end of its `linux` command (the VM's box has `ds=nocloud-net;s=http://…` there), so words appended after
+# one never reach the kernel.
+# `just shield <preset> <cores>|stock ["--limit node1,node2,node3"]`.
+- hosts: all
+  become: true
+  vars:
+    shield_cores: stock
+    shield_words: "isolcpus={{ shield_cores }} nohz_full={{ shield_cores }} rcu_nocbs={{ shield_cores }} rcu_nocb_poll"
+  tasks:
+    - name: Validate shield_cores (a core range like 2-19, or stock)
+      ansible.builtin.assert:
+        that: shield_cores == 'stock' or shield_cores is match('^[0-9]+(-[0-9]+)?(,[0-9]+(-[0-9]+)?)*$')
+        fail_msg: "shield_cores must be a core range (2-19) or 'stock', got '{{ shield_cores }}'"
+
+    - name: Read the boot line
+      ansible.builtin.shell: grep -E '^GRUB_CMDLINE_LINUX_DEFAULT=' /etc/default/grub || true
+      register: boot_line
+      changed_when: false
+
+    - name: Remove the shield words from the boot line (stock, or another range before this one)
+      ansible.builtin.shell: |
+        sed -i -E '/^GRUB_CMDLINE_LINUX_DEFAULT=/ { s/ ?(isolcpus|nohz_full|rcu_nocbs)=[0-9,-]+//g; s/ ?rcu_nocb_poll//g; s/^(GRUB_CMDLINE_LINUX_DEFAULT=") +/\1/ }' /etc/default/grub
+      when: "'isolcpus=' in boot_line.stdout and (shield_cores == 'stock' or shield_words not in boot_line.stdout)"  # the edits address the DEFAULT line only: an operator's own words on GRUB_CMDLINE_LINUX are not the play's
+      register: removed
+
+    - name: Add the shield words at the start of the boot line
+      ansible.builtin.shell: |
+        sed -i -E '/^GRUB_CMDLINE_LINUX_DEFAULT=/ s/^(GRUB_CMDLINE_LINUX_DEFAULT=")/\1{{ shield_words }} /' /etc/default/grub
+      when: shield_cores != 'stock' and shield_words not in boot_line.stdout
+      register: added
+
+    - name: Rewrite grub
+      ansible.builtin.command: update-grub
+      when: removed is changed or added is changed
+
+    - name: Reboot into the new boot line
+      ansible.builtin.reboot:
+        reboot_timeout: 600
+      when: removed is changed or added is changed
+
+    - name: The workqueues off the shielded cores and the RT runtime unlimited (stock restores both)
+      ansible.builtin.shell: |
+        set -e
+        python3 - > /tmp/commpass-workqueue-mask <<'PY'
+        def cpus(spec):
+            out = set()
+            for part in spec.split(','):
+                if part:
+                    first, _, last = part.partition('-')
+                    out.update(range(int(first), int(last or first) + 1))
+            return out
+        online = cpus(open('/sys/devices/system/cpu/online').read().strip())
+        shielded = cpus('{{ shield_cores }}') if '{{ shield_cores }}' != 'stock' else set()
+        mask = sum(1 << cpu for cpu in online - shielded)
+        groups = []
+        while mask:
+            groups.append(format(mask & 0xffffffff, '08x'))
+            mask >>= 32
+        print(','.join(reversed(groups)) or '0')
+        PY
+        cat /tmp/commpass-workqueue-mask > /sys/devices/virtual/workqueue/cpumask
+        sysctl -qw kernel.sched_rt_runtime_us={{ '-1' if shield_cores != 'stock' else '950000' }}
+      changed_when: true
+
+    - name: The state directory
+      ansible.builtin.file:
+        path: /var/lib/commpass
+        state: directory
+        mode: "0755"
+
+    - name: Record the state
+      ansible.builtin.copy:
+        dest: /var/lib/commpass/shield-state
+        content: "{{ shield_cores }}\n"
+        mode: "0644"
+
+    - name: Read the isolated cores now
+      ansible.builtin.command: cat /sys/devices/system/cpu/isolated
+      register: isolated_now
+      changed_when: false
+
+    - name: Report
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: shield {{ shield_cores }}; isolated cores now [{{ isolated_now.stdout | trim }}]"

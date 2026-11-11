@@ -1,0 +1,39 @@
+# The API reference from the doc blocks of the public headers: `just doxygen` writes build/doxygen/html/index.html.
+# Only the settings that differ from doxygen's defaults are here. `doxygen -g` prints every setting with its meaning.
+
+PROJECT_NAME           = commpass
+PROJECT_BRIEF          = "Distributed-coordination algorithms over kernel-bypass networking"
+OUTPUT_DIRECTORY       = build/doxygen
+
+# The public headers. The implementation under src/ carries its doc blocks on the declarations here.
+INPUT                  = include
+RECURSIVE              = YES
+FILE_PATTERNS          = *.h
+STRIP_FROM_PATH        = include
+STRIP_FROM_INC_PATH    = include
+
+# A doc block opens with its summary sentence and has no \brief: the first sentence is the brief.
+JAVADOC_AUTOBRIEF      = YES
+# Every public declaration is listed. Which of them need a doc block is the comment check's rule
+# (analysis/readability/check_comments.py), not doxygen's.
+EXTRACT_ALL            = YES
+# The private members are documented for the maintainers and are not the API.
+EXTRACT_PRIVATE        = NO
+EXTRACT_STATIC         = YES
+BUILTIN_STL_SUPPORT    = YES
+# An attribute is not part of a declaration's name.
+PREDEFINED             = "__attribute__(x)="
+# The formatter specialisations of {fmt} are how a type prints, not declarations of the API. Doxygen still warns
+# that it cannot place the one of net/position.h: the namespace of {fmt} is outside the input.
+EXCLUDE_SYMBOLS        = fmt::*
+
+# HTML only, without the graphs: no dependency on Graphviz or LaTeX.
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+HAVE_DOT               = NO
+
+# What doxygen cannot resolve goes to a file: a \param that names no parameter, a command it does not know.
+# A block documents the parameters that need a sentence, not each one: a partial list is not a warning.
+QUIET                  = YES
+WARN_IF_INCOMPLETE_DOC = NO
+WARN_LOGFILE           = build/doxygen/warnings.log

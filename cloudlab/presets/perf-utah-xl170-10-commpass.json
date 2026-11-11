@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "perf-utah-xl170-10-commpass",
+  "description": "10-node CloudLab Utah xl170, an extension of `perf-utah-xl170-8` with the same hardware: Intel Xeon E5-2640 v4, ConnectX-4 Lx at 25 GbE. Ten nodes run VR at f=3 with load from several nodes: 7 replicas and 2 or 3 client nodes. The throughput numbers are then not capped by a single load generator.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "thesis evaluation: VR at f=3 with closed-loop clients on several nodes (`clients=2` or `3` of `just vr`); diagnosis of the leader ceiling against the client cap at the largest fan-out",
+  "params": {
+    "node_count": 10,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

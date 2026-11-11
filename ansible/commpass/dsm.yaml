@@ -1,0 +1,313 @@
+---
+# Run examples/abd (distributed shared memory: CAS-ABD over the register
+# primitives) across every node in the inventory.
+#
+# Every node is a replica of the same register. Roles come from the position
+# in the peer list, which is the argv order the binary sees. The first
+# `writers` hosts (sorted inventory order) run the write loop, the next
+# `readers` run the read loop, and the remaining hosts are pure replicas that
+# serve until reaped. The peer list is therefore built once (run_once) and
+# handed byte-identical to every node. Two nodes that disagreed on the order
+# would disagree on who writes and who reads.
+#
+# The run goes through the commpass_run role (ansible/roles/commpass_run).
+# Every node of the slice is launched in the background, and the role waits
+# for each active node (writers + readers) to print its DSM-RESULT line. An
+# active node does not exit after its load: it keeps serving as a passive
+# replica, so the other active nodes still have its quorum votes. The reap is
+# what ends it, and nothing here keys on an exit code. Success is a DSM-RESULT
+# line per active node; a mis-sized config aborts instead (rc 134) and prints
+# no result line. That criterion is enforced by the assert after the result
+# display, and the play runs with any_errors_fatal. A single active node
+# missing its DSM-RESULT line aborts the play for every host, before the
+# role's write step. So the outcomes are exactly two: a green recap with a
+# complete result file, or a red recap with no results_file at all. Neither a
+# partial nor an all-empty record can be written. Gating the assert alone
+# would not be enough: the passive replicas never fail it and would carry the
+# run_once save on their own.
+#
+# AF_XDP prerequisite: on mlx4 (the r320s) the afxdp backend needs the
+# single-RX-queue fallback, `ethtool -L <if> rx 1 tx 1` (see the preset
+# notes), applied by `just tune <preset>`. With the default 16 RX queues, RSS
+# steers most flows to queues the XSK socket is not bound to and discovery
+# never completes. Every active node then silently stalls to run_timeout: the
+# wait for its DSM-RESULT line ends there and the assertion names it.
+#
+# Variables:
+# - backend: udp|afxdp|rdma|auto.
+# - dsm_mode: auto|message|onesided.
+# - writers, readers: the active-node counts.
+# - ops: operations per active node.
+# - use_ipoib: true on r320 to put the run on the IPoIB plane (ibp8s0 at the
+#   experiment's own subnet, brought up by `just rdma`).
+# - run_timeout: the bound on the wait for the active nodes' DSM-RESULT lines.
+#   The run ends on the lines, within seconds of the load, and only a stall
+#   runs to the bound. It must exceed the load.
+# - results_file: controller path of the run's result file
+#   (docs/internal/reference/results.md); empty = none.
+# - node_count: below.
+#
+# The node_count variable slices the cluster: 0 (the default) uses every
+# inventory host, and n > 0 uses only the first n hosts of the sorted
+# inventory. The slice is the peer list the binaries receive, and every node
+# in that list is a replica. So node_count is the cluster size n, and
+# therefore the quorum (n=3 -> quorum 2, n=5 -> 3, n=9 -> 5). Sweeping it is
+# how the quorum's cost is measured on a fixed inventory. The hosts outside
+# the slice run nothing of the benchmark. They are still in the play (a
+# failure on one must still stop the run), but every dsm task is gated on
+# membership in dsm_nodes. Roles are assigned within the slice, so writers +
+# readers must fit in node_count, not merely in the inventory. That is
+# asserted below.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  # A failed assert must stop the play, not just the host that failed. Without
+  # this, the DSM-RESULT assert below only removes the active nodes from the
+  # play. The passive replicas never run it, survive, and carry the run_once
+  # result-map and save tasks on their own. They would write a record whose
+  # per-node result lists are empty, the silent bad data the assert exists to
+  # prevent. It also makes an unreachable or mis-provisioned host stop the run
+  # instead of quietly shrinking the replica set under the quorum.
+  #
+  # The cost is that a failed run also stops before the trailing reap, so the
+  # background replicas stay up. The stale-kill that opens the next run (the
+  # role's launch step, on every host) clears them.
+  any_errors_fatal: true
+  vars:
+    backend: udp
+    dsm_mode: auto
+    writers: 1
+    readers: 1
+    ops: 10000
+    use_ipoib: false
+    results_file: ""
+    # 600 s: the VM's soft-RoCE writer takes ~200 s for its million ops on a
+    # quiet host, and ~400 s when the host runs a build beside the guests. At
+    # 320 s the killed-replica cell times out that way, its reader at half its
+    # usual rate. The tiers finish in seconds either way.
+    run_timeout: 600
+    # A replica killed mid-run (the killed-peer cell). kill_node is a 1-based
+    # index into dsm_nodes or a host name (empty: nobody). The replica gets
+    # SIGKILL kill_after_s seconds after the write time of its DSM-READY line,
+    # from the killer launched beside it. Every active node must then print
+    # DSM-PEERS ... unreachable=1.
+    kill_node: ""
+    kill_after_s: 3
+    kill_host: ""
+    ipoib_iface: "ibp8s0"
+    # The subnet of the IPoIB plane is this experiment's own, because the InfiniBand fabric of the apt cluster
+    # is shared. Two experiments addressing 10.10.99.x collide: a ping is answered by a stranger and no datagram
+    # reaches the peer. The subnet is derived from the inventory's name, or is `ipoib_plane_subnet` from the
+    # inventory's vars when set.
+    ipoib_experiment: "{{ inventory_file | default('default') | basename | regex_replace('\\.ya?ml$', '') }}"
+    ipoib_digest: "{{ ipoib_experiment | hash('sha1') }}"
+    ipoib_subnet: "{{ ipoib_plane_subnet | default('10.' ~ (64 + (ipoib_digest[:4] | int(base=16)) % 64) ~ '.' ~ ((ipoib_digest[4:8] | int(base=16)) % 256)) }}"
+    node_count: 0
+    # The replica set of this run. Everything downstream (the peer list, the
+    # roles, the quorum) derives from it, so slicing here slices the cluster.
+    dsm_nodes: >-
+      {{ (groups['all'] | community.general.version_sort)[:(node_count | int)]
+         if (node_count | int) > 0 else (groups['all'] | community.general.version_sort) }}
+    active_nodes: "{{ dsm_nodes[:((writers | int) + (readers | int))] }}"
+    # The same command line on every node of the slice: the interface, the backend, the mode, the roles, the load, the peers.
+    # The binary under the examples directory is `abd` (the full example) or `clean/c_abd` (the paper's short program
+    # on the current API). Both take the same command line and print the same DSM-RESULT line.
+    binary: abd
+    dsm_cmd: >-
+      ./build/{{ build_preset }}/examples/{{ binary }}
+      {{ run_iface }} {{ backend }} {{ dsm_mode }}
+      {{ writers }} {{ readers }} {{ ops }}
+      {{ peer_args }}
+    # The killer of a killed-replica run: tools/kill_after_ready.py, launched beside the replica by the role's one
+    # launch script, as the kill host's second background command. Its clock is the replica's, not ansible's. A kill
+    # task in the play would count its delay from the moment ansible reached it, which with every node launched
+    # first falls after a fast load. The killer waits for the replica's DSM-READY line and sleeps until the line's
+    # write time plus kill_after_s. It then SIGKILLs the program by name and prints a KILL-AT record in its own log.
+    # The play names the replica's log, so it sets the role's log directory itself.
+    run_log_dir: /tmp/commpass-run
+    kill_cmd: "python3 tools/kill_after_ready.py {{ run_log_dir }}/{{ run_name }}-0.log 'DSM-READY ' {{ kill_after_s }} {{ run_name }}"
+    # The commpass_run role's inputs (ansible/roles/commpass_run/README.md); run_timeout is the role's too.
+    run_play: dsm.yaml
+    run_name: "{{ binary | basename }}"   # the reap's `pkill -x` and the logs' name follow the binary (clean/c_abd is reaped as c_abd)
+    run_wrapper: "{{ perf_wrapper | default('') }}"   # the profile's prefix (profile.sh), empty otherwise
+    run_perf_out: "{{ perf_out | default('') }}"
+    run_reap_scope: all   # a stray process outside this run's slice must die too (the header)
+    run_hosts: "{{ dsm_nodes }}"
+    run_variables:
+      binary: "{{ binary }}"
+      backend: "{{ backend }}"
+      dsm_mode: "{{ dsm_mode }}"
+      writers: "{{ writers }}"
+      readers: "{{ readers }}"
+      ops: "{{ ops }}"
+      node_count: "{{ node_count }}"
+      use_ipoib: "{{ use_ipoib }}"
+      kill_node: "{{ kill_node }}"
+      kill_after_s: "{{ kill_after_s }}"
+  tasks:
+    - name: Assert the run's cluster can seat the active roles
+      run_once: true
+      assert:
+        that:
+          # Digits only, checked before any `| int`. A non-numeric node_count
+          # (a typo, an unexpanded just variable) would otherwise coerce to 0
+          # and silently run the full inventory. That is a wrong cluster size
+          # that still produces a green recap and a plausible-looking record.
+          - node_count | string is match('^[0-9]+$')
+          - (node_count | int) <= (groups['all'] | length)
+          - (dsm_nodes | length) >= ((writers | int) + (readers | int))
+        fail_msg: >-
+          need {{ (writers | int) + (readers | int) }} active hosts
+          ({{ writers }} writers + {{ readers }} readers) within a cluster of
+          {{ dsm_nodes | length }} (node_count={{ node_count }}, inventory has
+          {{ groups['all'] | length }}); node_count must be a non-negative
+          integer -- 0 (= all hosts) or between the active count and the
+          inventory size
+
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in dsm_nodes
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    # The IPoIB address scheme (<ipoib_subnet>.<last octet of cluster_ip>) is the one
+    # rdma.yaml assigns; `just rdma <preset>` must have run first.
+    - name: Select this node's run interface and run IP (IPoIB plane or cluster LAN)
+      when: inventory_hostname in dsm_nodes
+      set_fact:
+        run_iface: "{{ ipoib_iface if (use_ipoib | bool) else (iface_lookup.stdout | trim) }}"
+        run_ip: "{{ (ipoib_subnet ~ '.' ~ cluster_ip.split('.')[-1]) if (use_ipoib | bool) else cluster_ip }}"
+
+    # Without this guard a missing IPoIB address is silent. The binaries would
+    # bind an address nobody can reach, and every node would sit in discovery
+    # until run_timeout. The recap would still be green (nothing here keys on
+    # the exit code). Fail fast instead, naming the node and the fix.
+    - name: Sanity-check {{ ipoib_iface }} bears the expected IPoIB address
+      when: use_ipoib | bool and inventory_hostname in dsm_nodes
+      shell: |
+        ip -br addr show {{ ipoib_iface }} | grep -q "{{ run_ip }}/24"
+      register: ipoib_ready
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the IPoIB plane is up
+      when: use_ipoib | bool and inventory_hostname in dsm_nodes
+      assert:
+        that: ipoib_ready.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ipoib_iface }} does not bear
+          {{ run_ip }}/24 -- run `just rdma <preset>` first to bring the
+          IPoIB plane up
+
+    # run_once + set_fact: ansible copies the resulting fact to every host in
+    # the play, so all of them expand the same string. That is the point.
+    # The task reads run_ip through hostvars, so it does not matter which host
+    # runs it. It must not carry a dsm_nodes gate: run_once evaluates the
+    # condition on the delegate alone, so a delegate outside the slice would
+    # skip the task for everyone. Only dsm_nodes are iterated, so a sliced run
+    # hands the binaries exactly node_count peers.
+    - name: Build the peer list (name=ip in sorted order, identical on every node)
+      run_once: true
+      set_fact:
+        peer_args: >-
+          {% for h in dsm_nodes %}{{ h }}={{ hostvars[h].run_ip }} {% endfor %}
+
+    - name: Resolve the node to kill (an index into dsm_nodes, or a name)
+      when: kill_node != ""
+      run_once: true
+      set_fact:
+        kill_host: "{{ dsm_nodes[(kill_node | int) - 1] if (kill_node | string) is match('^[0-9]+$') else kill_node }}"
+
+    # The killer (kill_cmd, launched beside the replica) reads the replica's own log, the first of the kill host's two.
+    - name: Assert the node to kill is a pure replica
+      when: kill_node != ""
+      run_once: true
+      assert:
+        that: kill_host in dsm_nodes and kill_host not in active_nodes
+        fail_msg: >-
+          kill_node={{ kill_node }} names {{ kill_host }}, which is
+          {{ 'an active node' if kill_host in active_nodes else 'not in this run' }}:
+          the killed replica must be a pure replica (a node of dsm_nodes after
+          the first writers + readers)
+
+    # Every node of the slice launches its abd in the background. A pure
+    # replica serves until reaped. An active node prints its DSM-RESULT line
+    # and serves on until reaped too. The role waits for that line on the
+    # node's own log (run_wait_for, bounded by run_timeout), so the run ends
+    # within seconds of the load, not at the bound. A host outside the slice is
+    # not part of this run's cluster and launches nothing. An extra binary on
+    # the wire would answer with a replica the peer list does not contain. It
+    # would skew nothing but the machine's load, yet it would also survive
+    # into the next run.
+    - name: Name this host's abd command line (every node in the background, the killer beside the replica to kill; an active node waits for its DSM-RESULT line)
+      when: inventory_hostname in dsm_nodes
+      set_fact:
+        run_background_cmds: "{{ [dsm_cmd] + ([kill_cmd] if (kill_node != '' and inventory_hostname == kill_host) else []) }}"
+        run_foreground_cmd: ""
+        run_wait_for: "{{ {'prefix': 'DSM-RESULT', 'count': 1} if inventory_hostname in active_nodes else {} }}"
+
+    - name: Launch every node's abd in the background
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Wait for the active nodes' DSM-RESULT lines (bounded by run_timeout) and collect every host's output
+      include_role:
+        name: commpass_run
+        tasks_from: collect
+
+    - name: Show each active node's DSM-RESULT line
+      when: inventory_hostname in active_nodes
+      debug:
+        msg: "{{ run_output.stdout | split('\n') | select('match', '^DSM-RESULT') | list }}"
+
+    # The header's success criterion, enforced. The wait above ends on the line
+    # or on the bound alike, and a real abort leaves the node silent just the
+    # same. So the DSM-RESULT line is the only evidence the load actually ran.
+    # Here run_output.stdout is the node's log: the role folds the logs of a
+    # background run into it. Without this assert the recap is green whatever
+    # happened. An aborted run would be recorded in the result file with no
+    # DSM-RESULT record: data, indistinguishable from a measurement.
+    #
+    # Only the active nodes are checked (they are the only ones that produce a
+    # line). The play's any_errors_fatal makes one failure here abort every
+    # host, including the passive replicas. Those would otherwise sail past
+    # this task and run the role's write step by themselves. A partial run
+    # therefore ends red with no result file, never with a half-empty one.
+    - name: Assert every active node printed a DSM-RESULT line
+      when: inventory_hostname in active_nodes
+      assert:
+        that: (run_output.stdout | split('\n') | select('match', '^DSM-RESULT') | list | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: no DSM-RESULT line -- the load aborted or
+          never finished (a stall to run_timeout looks the same). Its log's last
+          lines: [{{ (run_output.stdout | split('\n'))[-3:] | join(' / ') }}]. Re-run
+          with -v for this task's full output, check the passive
+          replicas' {{ run_log_dir }}/abd-0.log (a replica that never came up takes
+          the quorum with it), and re-read the AF_XDP / IPoIB prerequisites in
+          this play's header.
+
+    - name: Assert every active node marked the killed replica unreachable (kill_node set)
+      when: kill_node != "" and inventory_hostname in active_nodes
+      assert:
+        that: (run_output.stdout | split('\n') | select('match', '^DSM-PEERS .*unreachable=1$') | list | length) == 1
+        fail_msg: >-
+          {{ inventory_hostname }}: no 'DSM-PEERS ... unreachable=1' line -- the
+          killed replica ({{ kill_host }}) was not marked unreachable by the
+          first failed completion, or the load ended before the kill. Its
+          DSM-PEERS line(s): {{ run_output.stdout | regex_findall('^DSM-PEERS.*$', multiline=True) }}
+
+    - name: Reap the abd processes
+      include_role:
+        name: commpass_run
+        tasks_from: reap
+
+    - name: Write the result file
+      include_role:
+        name: commpass_run
+        tasks_from: write

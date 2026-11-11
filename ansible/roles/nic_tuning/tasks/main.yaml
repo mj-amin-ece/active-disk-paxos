@@ -1,0 +1,55 @@
+---
+- name: Validate the role's inputs
+  ansible.builtin.assert:
+    that:
+      - nic_tuning_iface | length > 0
+      - nic_tuning_state in ['tuned', 'default']
+      - nic_tuning_queues in ['single', 'spread']
+    fail_msg: "nic_tuning: iface='{{ nic_tuning_iface }}' state='{{ nic_tuning_state }}' queues='{{ nic_tuning_queues }}' (state is tuned|default, queues is single|spread, iface is required)"
+
+# The stock state is whatever this role finds the FIRST time it CHANGES a node;
+# it is what 'default' restores. Never written by 'default' itself: a node
+# without a record is refused below instead of recording its current (perhaps
+# tuned) state as stock.
+- name: Record the stock state (first run on this node only)
+  ansible.builtin.include_tasks: record.yaml
+  when: nic_tuning_state == 'tuned'
+
+- name: Look for the stock record
+  ansible.builtin.stat:
+    path: "{{ nic_tuning_record }}"
+  register: nic_tuning_record_stat
+
+- name: Refuse to restore without a record
+  ansible.builtin.assert:
+    that: nic_tuning_record_stat.stat.exists
+    fail_msg: "no stock record at {{ nic_tuning_record }} on {{ inventory_hostname }}: this node was tuned before the record existed; reboot it and run the play again"
+  when: nic_tuning_state == 'default'
+
+- name: Apply the tuned state
+  ansible.builtin.include_tasks: tuned.yaml
+  when: nic_tuning_state == 'tuned'
+
+- name: Restore the recorded stock state
+  ansible.builtin.include_tasks: default.yaml
+  when: nic_tuning_state == 'default'
+
+- name: Read back the resulting state
+  ansible.builtin.shell: |
+    echo "mtu=$(cat /sys/class/net/{{ nic_tuning_iface }}/mtu)"
+    ethtool -c {{ nic_tuning_iface }} 2>/dev/null | grep -E "Adaptive|^rx-usecs:|^rx-frames:" | tr '\n\t' ' '
+    echo
+    echo "channels=$(ethtool -l {{ nic_tuning_iface }} 2>/dev/null | awk 'f && /^(RX|TX|Combined):/{printf "%s%s ", $1, $2} /Current hardware settings/{f=1}')"
+    echo "governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo none)"
+    echo "irqs=$(for IRQ in $(ls /sys/class/net/{{ nic_tuning_iface }}/device/msi_irqs 2>/dev/null | sort -n | head -5); do printf '%s,' "$(cat /proc/irq/$IRQ/smp_affinity_list 2>/dev/null)"; done)"
+  register: nic_tuning_readback
+  changed_when: false
+
+- name: Show the resulting state
+  ansible.builtin.debug:
+    msg: "{{ nic_tuning_readback.stdout_lines }}"
+
+- name: Write the tune state
+  ansible.builtin.copy:
+    dest: "{{ nic_tuning_state_file }}"
+    content: "{{ nic_tuning_state }}\n"

@@ -1,0 +1,32 @@
+---
+# reap: a plain SIGTERM to every program of the run. Do NOT `ip link set xdp off`
+# here: forcibly tearing the XDP program off the driver right after killing a
+# high-load AF_XDP process hangs mlx5 (it wedges nodes at load>=64). The AF_XDP
+# backend re-attaches with a replacing bpf_xdp_attach (no IF_NOEXIST), so a
+# leftover program is harmless: the next run overwrites it. The gentle reap
+# runs AF_XDP to load=256 without wedging; the forced detach is the culprit.
+# On run_hosts, or on every host of the play when run_reap_scope is `all`:
+# see the stale-kill in launch.yaml.
+- name: Reap the {{ run_name }} processes (gentle SIGTERM)
+  shell: "pkill -x {{ run_name }}; true"
+  changed_when: false
+  when: run_reap_scope == 'all' or inventory_hostname in run_hosts
+
+
+# `perf stat -o <file>` writes its counters when the program it wrapped exits: after the reap, not before (a fetch at
+# the collect step would read an empty file). The file is waited for, briefly, then fetched beside the result file.
+- name: Wait for this host's perf stat output to be written ({{ run_stat_out }})
+  wait_for:
+    path: "{{ run_stat_out }}"
+    search_regex: "seconds time elapsed"
+    timeout: 10
+  ignore_errors: true
+  when: inventory_hostname in run_hosts and run_stat_out | string | length > 0
+
+- name: Fetch this host's perf stat output beside the result file ({{ run_stat_out }})
+  fetch:
+    src: "{{ run_stat_out }}"
+    dest: "{{ results_file | realpath | dirname }}/{{ results_file | basename | splitext | first }}.{{ inventory_hostname }}.stat.txt"
+    flat: true
+    fail_on_missing: false
+  when: inventory_hostname in run_hosts and run_stat_out | string | length > 0 and results_file | length > 0

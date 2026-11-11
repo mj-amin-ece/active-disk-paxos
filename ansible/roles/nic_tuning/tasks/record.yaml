@@ -1,0 +1,40 @@
+---
+- name: Record the stock state
+  ansible.builtin.shell:
+    creates: "{{ nic_tuning_record }}"
+    cmd: |
+      set -e
+      mkdir -p "$(dirname {{ nic_tuning_record }})"
+      IF={{ nic_tuning_iface }}
+      json_num() { v=$(printf '%s' "${1:-}" | sed 's/[^0-9]//g'); printf '%s' "${v:-0}"; }
+      CO=$(ethtool -c "$IF" 2>/dev/null || true)
+      CH=$(ethtool -l "$IF" 2>/dev/null | awk 'f && /^(RX|TX|Combined):/{print} /Current hardware settings/{f=1}' || true)
+      IRQS=""
+      if [ -d "/sys/class/net/$IF/device/msi_irqs" ]; then
+        for IRQ in /sys/class/net/$IF/device/msi_irqs/*; do
+          n=$(basename "$IRQ")
+          IRQS="$IRQS\"$n\":\"$(cat /proc/irq/$n/smp_affinity_list 2>/dev/null)\","
+        done
+      fi
+      cat > {{ nic_tuning_record }} <<EOF
+      {
+        "mtu": $(cat /sys/class/net/$IF/mtu),
+        "adaptive_rx": "$(printf '%s' "$CO" | awk '/^Adaptive RX/{print $3}')",
+        "adaptive_tx": "$(printf '%s' "$CO" | awk '/^Adaptive RX/{print $5}')",
+        "rx_usecs": "$(printf '%s' "$CO" | awk '/^rx-usecs:/{print $2}')",
+        "rx_frames": "$(printf '%s' "$CO" | awk '/^rx-frames:/{print $2}')",
+        "tx_usecs": "$(printf '%s' "$CO" | awk '/^tx-usecs:/{print $2}')",
+        "tx_frames": "$(printf '%s' "$CO" | awk '/^tx-frames:/{print $2}')",
+        "combined": $(json_num "$(printf '%s' "$CH" | awk '/^Combined:/{print $2}')"),
+        "rx": $(json_num "$(printf '%s' "$CH" | awk '/^RX:/{print $2}')"),
+        "tx": $(json_num "$(printf '%s' "$CH" | awk '/^TX:/{print $2}')"),
+        "rmem_max": $(sysctl -n net.core.rmem_max),
+        "wmem_max": $(sysctl -n net.core.wmem_max),
+        "rmem_default": $(sysctl -n net.core.rmem_default),
+        "wmem_default": $(sysctl -n net.core.wmem_default),
+        "netdev_max_backlog": $(sysctl -n net.core.netdev_max_backlog),
+        "governor": "$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo none)",
+        "irqbalance_active": "$(systemctl is-active irqbalance 2>/dev/null || true)",
+        "irq_affinity": {$(printf '%s' "$IRQS" | sed 's/,$//')}
+      }
+      EOF

@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "r320-32",
+  "description": "32-node APT r320 (apt.emulab.net), Mellanox ConnectX-3 (`mlx4_0`) on FDR InfiniBand: native InfiniBand RDMA. It is the large cluster for figure 12 of the paper: 3 memory nodes and 16 client nodes of one process each, with headroom. One client per host gives AF_XDP a true 16-client series. The experimental LAN is wired to the Ethernet port of the ConnectX-3, so one-sided READ, WRITE and CAS over native InfiniBand run over IPoIB (`just rdma`). The mlx4 driver has no AF_XDP zero-copy and no ntuple steering: AF_XDP runs in copy mode with a socket on every RX queue. The nodes boot the stock `UBUNTU24-64-STD` image, and `just prepare` upgrades the kernel to the HWE line, 6.17 or later.",
+  "cluster_hint": "apt.emulab.net",
+  "use_for": "validation runs of the distributed shared memory (ABD over messages against CAS-ABD over one-sided RDMA) on the UDP, AF_XDP and RDMA backends",
+  "params": {
+    "node_count": 32,
+    "hardware": "r320",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 0,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

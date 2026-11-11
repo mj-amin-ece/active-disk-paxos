@@ -1,0 +1,100 @@
+---
+# Bring up IPoIB and run examples/discover over the native InfiniBand plane.
+#
+# Background (the CloudLab r320 nodes ship a Mellanox mlx4_0, ConnectX-3 VPI):
+#   - port 1: InfiniBand,  link_layer=IB,  active_mtu=4096, SM-assigned LID; the IPoIB netdev ibp8s0 sits on it
+#   - port 2: Ethernet,    link_layer=Eth, active_mtu=1024, LID=0 (RoCE); the cluster LAN netdev enp8s0d1 sits on it
+#
+# The port follows the netdev. A cluster on enp8s0d1 runs its queue pairs on
+# port 2 (RoCE, a hardware multicast group). A cluster on ibp8s0 runs them on
+# port 1 (InfiniBand, the unicast fan-out: a group there would need a
+# subnet-manager join). Both planes work. IPoIB is a choice, the native
+# InfiniBand plane with its 4096-byte MTU and SM-assigned LIDs, not a
+# workaround: every RDMA cell passes on the Ethernet port too.
+#
+# This playbook:
+#   1. Brings up the IPoIB netdev (ibp8s0).
+#   2. Assigns it a derived IPv4 address on a separate /24, the only one of the netdev. The subnet is this
+#      experiment's own: a hash of the inventory's name, or `ipoib_plane_subnet` from its vars. The InfiniBand
+#      fabric is shared with other experiments, and a fixed 10.10.99 collides.
+#   3. Runs examples/discover with that interface + IPs as peers.
+# For the register cells, dsm.yaml runs on this plane with use_ipoib=true (the
+# matrix's `registers, … IPoIB [rdma]` cells, on a host with an IPoIB netdev).
+#
+# Variables expected (inherited from the inventory):
+#   base_dir, build_preset, cluster_ip
+#
+# Per-host fact this playbook sets:
+#   ipoib_ip = <ipoib_subnet>.<last octet of cluster_ip>
+
+- hosts: all
+  become: true
+  vars:
+    ipoib_iface: "ibp8s0"
+    # The subnet of the IPoIB plane is this experiment's own, because the InfiniBand fabric of the apt cluster
+    # is shared. Two experiments addressing 10.10.99.x collide: a ping is answered by a stranger and no datagram
+    # reaches the peer. The subnet is derived from the inventory's name, or is `ipoib_plane_subnet` from the
+    # inventory's vars when set.
+    ipoib_experiment: "{{ inventory_file | default('default') | basename | regex_replace('\\.ya?ml$', '') }}"
+    ipoib_digest: "{{ ipoib_experiment | hash('sha1') }}"
+    ipoib_subnet: "{{ ipoib_plane_subnet | default('10.' ~ (64 + (ipoib_digest[:4] | int(base=16)) % 64) ~ '.' ~ ((ipoib_digest[4:8] | int(base=16)) % 256)) }}"
+  tasks:
+    - name: Derive IPoIB IP for this host
+      set_fact:
+        ipoib_ip: "{{ ipoib_subnet }}.{{ cluster_ip.split('.')[-1] }}"
+
+    - name: Bring IPoIB link {{ ipoib_iface }} up
+      command: ip link set {{ ipoib_iface }} up
+      changed_when: false
+
+    - name: Wait for {{ ipoib_iface }} to be UP (active)
+      shell: |
+        ip -br link show {{ ipoib_iface }} | awk '{print $2}'
+      register: ipoib_state
+      retries: 30
+      delay: 2
+      until: ipoib_state.stdout | trim == 'UP' or ipoib_state.stdout | trim == 'UNKNOWN'
+      changed_when: false
+
+    # The plane's one address. Another IPv4 on the netdev (a subnet an earlier run of this play assigned) is
+    # removed. The library takes the first address of the netdev as this process's, and the peer list names
+    # the plane's.
+    - name: Assign IPoIB address {{ ipoib_ip }}/24 to {{ ipoib_iface }} (the netdev's only IPv4)
+      shell: |
+        for a in $(ip -4 -o addr show dev {{ ipoib_iface }} | awk '{print $4}'); do
+          [ "$a" = "{{ ipoib_ip }}/24" ] || ip addr del "$a" dev {{ ipoib_iface }}
+        done
+        ip -4 addr show dev {{ ipoib_iface }} | grep -q "{{ ipoib_ip }}/24" || \
+          ip addr add {{ ipoib_ip }}/24 dev {{ ipoib_iface }}
+      register: ip_addr_add
+      changed_when: ip_addr_add.rc == 0 and 'inet' not in (ip_addr_add.stdout | default(''))
+
+    - name: Sanity-check {{ ipoib_iface }} has the expected IP
+      shell: |
+        ip -br addr show {{ ipoib_iface }} | grep -q "{{ ipoib_ip }}/24"
+      changed_when: false
+
+    - name: Quick reachability check (each node pings every other IPoIB IP)
+      shell: |
+        ping -c 1 -W 2 -I {{ ipoib_iface }} {{ hostvars[item].ipoib_ip | default(ipoib_subnet ~ '.' ~ hostvars[item].cluster_ip.split('.')[-1]) }}
+      loop: "{{ groups['all'] | difference([inventory_hostname]) }}"
+      changed_when: false
+      register: ipoib_ping
+      retries: 5
+      delay: 2
+      until: ipoib_ping is success
+
+    - name: Run examples/discover via IPoIB ({{ ipoib_iface }}) with a 60s timeout
+      command:
+        chdir: "{{ base_dir }}"
+        cmd: >-
+            ./build/{{ build_preset }}/examples/discover
+            {{ ipoib_iface }}
+            {% for h in groups['all'] %}{{ h }}={{ hostvars[h].ipoib_ip | default(ipoib_subnet ~ '.' ~ hostvars[h].cluster_ip.split('.')[-1]) }} {% endfor %}
+      async: 60
+      poll: 5
+      register: discover_out
+
+    - name: Show discover output
+      debug:
+        var: discover_out.stdout_lines

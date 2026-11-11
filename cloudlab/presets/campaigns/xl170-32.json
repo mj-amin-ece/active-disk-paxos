@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "xl170-32",
+  "description": "32-node CloudLab Utah xl170: Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx at 25 GbE, RoCE, native XDP with AF_XDP zero-copy. It ran the complete detector accuracy campaign of the paper in ten concurrent 3-node detector groups (`fp_node_offset` 0, 3 and so on to 27). The groups carried all three arms at once (untuned, shielded and tuned), each arm replicated, plus the busy-read pull cells. Replicating the arms removed the cross-group confound of `fd-xl170-11`. Nodes 31 and 32 were spares and ran the concurrent SMI stall tracer.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "the complete detector accuracy grid of the paper on one allocation",
+  "served": "The thesis's detector grid on one 32-node allocation.",
+  "params": {
+    "node_count": 32,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dsm",
+    "build_preset": "release"
+  }
+}

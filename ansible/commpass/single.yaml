@@ -1,0 +1,33 @@
+---
+# One single-node demo (cron, timeout, policies, cpu) on the first host. The
+# demos exit on their own after printing what they demonstrate, so rc must be
+# 0: 124 (the timeout wrapper) is a failure. `expect` is a regex the stdout
+# must match ("" = no check).
+- hosts: all
+  become: true
+  vars:
+    example: cron
+    args: ""
+    run_s: 20
+    expect: ""
+    first_host: "{{ (groups['all'] | sort)[0] }}"
+  tasks:
+    - name: Run examples/{{ example }} on {{ first_host }} (at most {{ run_s }}s)
+      when: inventory_hostname == first_host
+      command:
+        chdir: "{{ base_dir }}"
+        cmd: "timeout --signal=INT --kill-after=5 {{ run_s }} ./build/{{ build_preset }}/examples/{{ example }} {{ args }}"
+      register: run_out
+      failed_when: run_out.rc != 0
+      changed_when: false
+
+    - name: Show output
+      when: inventory_hostname == first_host
+      debug:
+        var: run_out.stdout_lines
+
+    - name: Assert the expected line
+      when: inventory_hostname == first_host and (expect | length) > 0
+      assert:
+        that: run_out.stdout_lines | select('match', expect) | list | length > 0
+        fail_msg: "no line matching {{ expect }}: {{ run_out.stdout_lines }}"

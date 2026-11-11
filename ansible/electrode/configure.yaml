@@ -1,0 +1,105 @@
+---
+# Per-cluster Electrode configuration: NIC tuning + the codegen the README
+# requires before building.
+#
+# Electrode hardcodes cluster identity in the source: CLUSTER_SIZE (= 2f+1) in
+# xdp-handler/fast_common.h and a per-replica destination-MAC table eths[] in
+# xdp-handler/fast_user.c (in config.txt order, used by the TC_BROADCAST
+# optimization). This play derives both from the inventory and rewrites them,
+# generates config.txt, and applies the NIC tuning from the README.
+#
+# Run BEFORE electrode/build.yaml (the codegen must land before `make`).
+#
+# Variables:
+# - electrode_f: failures tolerated; replicas = 2f+1 (default 1).
+# - electrode_port: replica port (default 12345).
+# - electrode_base_dir: clone location (default /local/electrode).
+#
+# Role assignment: replicas = first 2f+1 hosts in sorted inventory order;
+# the next host is the client. NIC tuning is not persistent across reboots.
+
+- hosts: all
+  become: true
+  vars:
+    electrode_f: 1
+    electrode_port: 12345
+    electrode_base_dir: "/local/electrode"
+  tasks:
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Record interface as a host fact
+      set_fact:
+        electrode_iface: "{{ iface_lookup.stdout | trim }}"
+
+    - name: Read the experimental interface MAC (on the node, not the controller)
+      slurp:
+        src: "/sys/class/net/{{ electrode_iface }}/address"
+      register: electrode_mac_slurp
+
+    - name: Record MAC as a host fact
+      set_fact:
+        electrode_mac: "{{ electrode_mac_slurp.content | b64decode | trim }}"
+
+    - name: Compute the replica set (first 2f+1 hosts) and the client host
+      set_fact:
+        replica_hosts: "{{ (groups['all'] | sort)[0:(2 * (electrode_f | int) + 1)] }}"
+        client_host: "{{ (groups['all'] | sort)[2 * (electrode_f | int) + 1] }}"
+
+    - name: Generate config.txt
+      copy:
+        dest: "{{ electrode_base_dir }}/config.txt"
+        content: |
+          f {{ electrode_f }}
+          {% for h in replica_hosts %}replica {{ hostvars[h].cluster_ip }}:{{ electrode_port }}
+          {% endfor %}
+
+    - name: Set CLUSTER_SIZE = 2f+1 in fast_common.h
+      replace:
+        path: "{{ electrode_base_dir }}/xdp-handler/fast_common.h"
+        regexp: '#define CLUSTER_SIZE\s+[0-9]+'
+        replace: "#define CLUSTER_SIZE {{ 2 * (electrode_f | int) + 1 }}"
+
+    - name: Build the eths[] initializer from the replicas' MACs (config.txt order)
+      set_fact:
+        electrode_eths_line: >-
+          const char *eths[FAST_REPLICA_MAX] = {{ '{' }}{{ replica_hosts | map('extract', hostvars, 'electrode_mac') | map('regex_replace', '^(.+)$', '"\1"') | join(', ') }}{{ '}' }};
+
+    - name: Write the replica MAC table (eths[]) into fast_user.c
+      replace:
+        path: "{{ electrode_base_dir }}/xdp-handler/fast_user.c"
+        # (?s) so .*? spans the multi-line array literal up to the first `};`.
+        regexp: '(?s)const char \*eths\[FAST_REPLICA_MAX\] = \{.*?\};'
+        replace: "{{ electrode_eths_line }}"
+
+    # --- NIC tuning: the nic_tuning role (ansible/roles/), shared with
+    # commpass/tune.yaml of the commpass cluster. Electrode has no packet-loss
+    # recovery, so the leader must never drop: the role raises the socket
+    # buffers and the backlog. Single RX/TX queue + every IRQ on CPU 0 is the
+    # paper's replica layout: it frees the Paxos core, taskset -c 1, from
+    # interrupt handling. The multi-threaded client keeps its queues spread, or
+    # its reply interrupts land on one core and cap load generation (~50k).
+    # Non-persistent; re-apply after a reboot. ---
+    - name: "Apply the NIC tuning (replicas: single queue, IRQs on CPU 0)"
+      ansible.builtin.include_role:
+        name: nic_tuning
+      vars:
+        nic_tuning_iface: "{{ electrode_iface }}"
+        nic_tuning_state: tuned
+        nic_tuning_queues: single
+      when: inventory_hostname in replica_hosts
+
+    - name: "Apply the NIC tuning (client: queues and IRQs spread)"
+      ansible.builtin.include_role:
+        name: nic_tuning
+      vars:
+        nic_tuning_iface: "{{ electrode_iface }}"
+        nic_tuning_state: tuned
+        nic_tuning_queues: spread
+      when: inventory_hostname == client_host

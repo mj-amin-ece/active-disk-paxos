@@ -1,0 +1,56 @@
+build*/
+*.o
+
+# MkDocs build output (see mkdocs.yml at repo root, docs_dir: docs/internal)
+site/
+__pycache__/
+
+.idea/
+.vscode/
+.vagrant/
+callgrind*
+
+deploy.sh
+
+# external resources
+external/
+
+# Per-experiment CloudLab artifacts.
+# Manifests contain real SSH hostnames, user logins, project/experiment UUIDs
+# and emulab encrypted credentials -- never commit. Generated inventories are
+# also per-experiment and contain the same hostnames; produce them locally
+# from a manifest + preset with `just inventory <preset>`.
+cloudlab/manifests/
+ansible/inventories/*.yaml
+!ansible/inventories/cloudlab.yaml
+# The VM inventory has fixed private IPs and no secrets, so it is tracked.
+!ansible/inventories/vm.yaml
+
+# uv-managed Python virtualenv (lock file is committed for reproducibility).
+cloudlab/.venv/
+
+# Per-developer CMake preset overrides (companion to CMakePresets.json).
+CMakeUserPresets.json
+
+# compile_commands.json is emitted into build/<preset>/ by the presets;
+# IDEs that look for it at the repo root can symlink it themselves.
+/compile_commands.json
+
+# scenario-matrix working files (capability probes, per-cell logs)
+.matrix/
+
+# executing-plans workspaces (the ledger of rulings and the run logs of a plan)
+.superpowers/
+
+# The design documents: kept out of the published tree.
+/docs/design/
+
+.playwright-mcp/
+
+# Local files of a developer: recipes of their own (the justfile reads it when present) and notes for their agent.
+/local.just
+/CLAUDE.local.md
+
+# build and test outputs
+CMakeFiles/
+_deps/

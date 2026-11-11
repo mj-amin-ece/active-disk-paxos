@@ -1,0 +1,11 @@
+# The tests' configuration: the root's checks, three of them relaxed.
+#
+# - A literal in an expectation is the content of the test, not a magic number.
+# - An `EXPECT_*` expands to a branch, so the cognitive complexity is counted without the macros.
+# - A fixture engages an optional member in its set-up and the bodies read it. The optional check follows one
+#   function at a time and cannot see the set-up. A read of an empty optional fails the test under the sanitizers.
+InheritParentConfig: true
+Checks: '-readability-magic-numbers,-bugprone-unchecked-optional-access'
+CheckOptions:
+  - key: readability-function-cognitive-complexity.IgnoreMacros
+    value: true

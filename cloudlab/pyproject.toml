@@ -1,0 +1,73 @@
+[project]
+name            = "commpass-cloudlab"
+version         = "0.1.0"
+description     = "CloudLab profile + presets + Ansible-inventory generator for commpass."
+readme          = "README.md"
+requires-python = ">=3.14,<3.15"  # ansible-core fails to import on 3.15 (its dataclass patch); a fresh venv must not pick it
+authors         = [{ name = "Fabio Fontana", email = "fabio.fontana@mailbox.org" }]
+license         = { text = "BSD-3-Clause" }
+
+dependencies = [
+    "pydantic>=2.13",
+    # Brings ansible-core + the standard collections (ansible.posix for
+    # synchronize, community.general's still-present modules, etc.).
+    # Pinned at >=12 to avoid known removals in older 11.x lines.
+    "ansible>=12",
+]
+
+[project.scripts]
+commpass-cloudlab = "tools.cli:main"
+
+[dependency-groups]
+dev = [
+    "basedpyright>=1.39",
+    "pytest>=9.1.1",
+]
+
+# ---------------------------------------------------------------------------
+# uv configuration
+# ---------------------------------------------------------------------------
+
+[tool.uv]
+# We keep geni-lib *out* of the runtime closure. The PyPI release is
+# Python-2-only (its print statements are unparseable on Python 3.x),
+# and profile.py only runs inside CloudLab's GENI Procedure runner, never
+# locally. Instead we provide minimal .pyi stubs under typings/ so that
+# basedpyright can resolve `geni.*` imports while we edit profile.py.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["tools"]
+
+[build-system]
+requires      = ["hatchling"]
+build-backend = "hatchling.build"
+
+# ---------------------------------------------------------------------------
+# basedpyright configuration
+# ---------------------------------------------------------------------------
+
+[tool.basedpyright]
+pythonVersion           = "3.14"
+typeCheckingMode        = "standard"
+include                 = ["tools", "profile.py"]
+exclude                 = [".venv", "**/__pycache__"]
+# Local stubs for the CloudLab GENI Procedure runner's `geni.*` modules.
+stubPath                = "typings"
+# The geni-lib API is itself dynamic (bindParameters returns a runtime
+# namespace, defineParameter accepts arbitrary `default` values) so the
+# stubs honestly use `Any`. Silence the strict-mode noise.
+reportImplicitStringConcatenation = false
+reportMissingTypeStubs            = false
+reportExplicitAny                 = false
+reportAny                         = false
+reportUnknownMemberType           = false
+reportUnknownVariableType         = false
+reportUnknownArgumentType         = false
+reportUnknownParameterType        = false
+reportUnknownLambdaType           = false
+reportUnusedCallResult            = false
+reportMissingModuleSource         = false   # geni.* is stub-only (CloudLab runtime)
+reportUnannotatedClassAttribute   = false   # Pydantic model_config noise

@@ -1,0 +1,303 @@
+---
+# Run examples/register_load (saturation study of the raw register
+# primitives: per-replica read / write / cas) across every node in the
+# inventory.
+#
+# The complement of dsm.yaml. There the load is an ABD quorum fan-out, so it
+# is spread over a majority by construction and no single replica is ever the
+# bottleneck. Here `clients` closed-loop clients concentrate on one serving
+# replica, and what the run finds is the serving capacity of that replica. One
+# operation is in flight per client (the engine's contract), so `clients` is
+# the offered concurrency: sweep it for the saturation curve.
+#
+# Every node is a replica of the same register. Roles come from the position
+# in the peer list, which is the argv order the binary sees. The first
+# `clients` hosts run the closed loop, and the remaining hosts are pure
+# servers that serve until reaped. The peer list is therefore built once
+# (run_once) and handed byte-identical to every node. Two nodes that disagreed
+# on the order would disagree on who is a client.
+#
+# The `one` target convention. The binary picks its target in rank space. A
+# rank is the position in the cluster-wide ascending sort of the members'
+# (ip, port) tuples (src/runtime/registers/engine.cpp), not the peer-list
+# position. The port is part of the key so that co-hosted processes take
+# distinct adjacent ranks. This play runs exactly one process per host, all on
+# the same port, so the tuple order it sees is plain ascending run-IP order.
+# `load_target=one` names rank `replicas() - 1`, the highest run IP. That node
+# must not be a client, or its own load generation perturbs the measurement.
+# This play makes the two orders coincide: the peer list below is built in
+# ascending numeric IP order and the clients are sliced off the low end. So
+# peer-list position i is rank i and the clients are the lowest ranks. The
+# highest rank is a pure server whenever clients < node_count (asserted). The
+# IPoIB rewrite (<ipoib_subnet>.<last octet of cluster_ip>) is monotone in the
+# same last octet, so the ordering is identical on either plane.
+#
+# The sort is not the one dsm.yaml uses, a version sort of the host names
+# (`community.general.version_sort`). A hostname order tracks the rank only
+# where names and IPs ascend together; where they do not, `one` could land on
+# a client. Sorting the zero-padded IPs is what makes the convention hold on
+# any inventory.
+#
+# The run goes through the commpass_run role (ansible/roles/commpass_run). The
+# pure servers are launched in the background; the clients run in the
+# foreground so their LOAD-RESULT line is captured. A client does not exit
+# after its load: it keeps serving as a replica (a `spread` run names every
+# rank, including the clients'). So `timeout` is what ends the task (rc 124).
+# That is expected, and the reason nothing here keys on the exit code. Success
+# is a LOAD-RESULT line per client. A mis-sized config (a forced `onesided`
+# plane off RDMA) aborts instead (rc 134) and prints no result line. That
+# criterion is enforced by the assert after the result display, and the play
+# runs with any_errors_fatal. A single client missing its LOAD-RESULT line
+# aborts the play for every host, before the write step of the run_once role.
+# So the outcomes are exactly two: a green recap with a complete result file,
+# or a red recap with no results_file at all. Neither a partial nor an
+# all-empty record can be written. Gating the assert alone would not be
+# enough: the pure servers never fail it and would carry the run_once save on
+# their own.
+#
+# AF_XDP prerequisite: on mlx4 (the r320s) the afxdp backend needs the
+# single-RX-queue fallback, `ethtool -L <if> rx 1 tx 1` (see the preset
+# notes), applied by `just tune <preset>`. With the default 16 RX queues, RSS
+# steers most flows to queues the XSK socket is not bound to and discovery
+# never completes. Every client then silently stalls to run_timeout.
+#
+# Variables:
+# - backend: udp|afxdp|rdma|auto.
+# - load_mode: message|onesided. There is no `auto`: this benchmark measures
+#   the serving cost of one plane.
+# - load_op: read|write|cas.
+# - load_target: one|self|spread.
+# - clients: the closed-loop nodes, which is the offered concurrency.
+# - ops: operations per client.
+# - use_ipoib: true on r320 to put the run on the IPoIB plane (ibp8s0 at the
+#   experiment's own subnet, brought up by `just rdma`).
+# - run_timeout: seconds the clients are allowed to run before the reap; must
+#   exceed the load.
+# - results_file: controller path of the run's result file
+#   (docs/internal/reference/results.md); empty = none.
+# - node_count: below.
+#
+# The node_count variable slices the cluster: 0 (the default) uses every
+# inventory host, and n > 0 uses only the first n hosts in IP order. The slice
+# is the peer list the binaries receive, and every node in that list is a
+# replica, so node_count is the cluster size n. Unlike dsm.yaml it does not
+# set a quorum: there is no quorum here, every operation names one replica.
+# What it does set is how many servers the clients have to share, and which
+# rank is the `one` target. Roles are assigned within the slice, so `clients`
+# must fit in node_count, not merely in the inventory. That is asserted below.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  # A failed assert must stop the play, not just the host that failed. Without
+  # this, the LOAD-RESULT assert below only removes the clients from the play.
+  # The pure servers never run it, survive, and carry the run_once result-map
+  # and save tasks on their own. They would write a record whose per-node
+  # result lists are empty, the silent bad data the assert exists to prevent.
+  # It also makes an unreachable or mis-provisioned host stop the run instead
+  # of quietly shrinking the replica set under the target policy.
+  #
+  # The cost is that a failed run also stops before the trailing reap, so the
+  # background servers stay up. The stale-kill that opens the next run (the
+  # role's launch step, on every host) clears them.
+  any_errors_fatal: true
+  vars:
+    backend: udp
+    load_mode: message
+    load_op: read
+    load_target: one
+    clients: 1
+    ops: 10000
+    use_ipoib: false
+    results_file: ""
+    run_timeout: 320
+    ipoib_iface: "ibp8s0"
+    # The subnet of the IPoIB plane is this experiment's own, because the InfiniBand fabric of the apt cluster
+    # is shared. Two experiments addressing 10.10.99.x collide: a ping is answered by a stranger and no datagram
+    # reaches the peer. The subnet is derived from the inventory's name, or is `ipoib_plane_subnet` from the
+    # inventory's vars when set.
+    ipoib_experiment: "{{ inventory_file | default('default') | basename | regex_replace('\\.ya?ml$', '') }}"
+    ipoib_digest: "{{ ipoib_experiment | hash('sha1') }}"
+    ipoib_subnet: "{{ ipoib_plane_subnet | default('10.' ~ (64 + (ipoib_digest[:4] | int(base=16)) % 64) ~ '.' ~ ((ipoib_digest[4:8] | int(base=16)) % 256)) }}"
+    node_count: 0
+    # "<every octet of cluster_ip zero-padded to 3 digits>|<host>", one per
+    # inventory host, space separated. Sorting these strings is the numeric IP
+    # sort the register engine ranks by (…1.9 before …1.10), which a plain
+    # string or hostname sort gets wrong. See the `one` convention in the header.
+    ip_keyed_hosts: >-
+      {% for h in groups['all'] %}{% for o in hostvars[h].cluster_ip.split('.') %}{{ '%03d' % (o | int) }}{% endfor %}|{{ h }} {% endfor %}
+    ip_sorted_hosts: "{{ ip_keyed_hosts.split() | sort | map('split', '|') | map('last') | list }}"
+    # The replica set of this run, in rank order. Everything downstream (the
+    # peer list, the roles, the `one` target) derives from it, so slicing
+    # here slices the cluster.
+    load_nodes: >-
+      {{ ip_sorted_hosts[:(node_count | int)]
+         if (node_count | int) > 0 else ip_sorted_hosts }}
+    # The LOW end of the rank order: the lowest ranks generate the load, so
+    # the highest rank (the `one` target) stays a pure server.
+    client_nodes: "{{ load_nodes[:(clients | int)] }}"
+    # The same command line on every node of the slice: the interface, the backend, the mode, the load, the peers.
+    load_cmd: >-
+      ./build/{{ build_preset }}/examples/register_load
+      {{ run_iface }} {{ backend }} {{ load_mode }}
+      {{ load_op }} {{ load_target }} {{ clients }} {{ ops }}
+      {{ peer_args }}
+    # The commpass_run role's inputs (ansible/roles/commpass_run/README.md); run_timeout is the role's too.
+    run_play: load.yaml
+    run_name: register_load
+    run_reap_scope: all   # a stray process outside this run's slice must die too (the header)
+    run_hosts: "{{ load_nodes }}"
+    run_variables:
+      backend: "{{ backend }}"
+      load_mode: "{{ load_mode }}"
+      load_op: "{{ load_op }}"
+      load_target: "{{ load_target }}"
+      clients: "{{ clients }}"
+      ops: "{{ ops }}"
+      node_count: "{{ node_count }}"
+      use_ipoib: "{{ use_ipoib }}"
+  tasks:
+    - name: Assert the run's cluster can seat the clients
+      run_once: true
+      assert:
+        that:
+          # Digits only, checked before any `| int`. A non-numeric node_count
+          # (a typo, an unexpanded just variable) would otherwise coerce to 0
+          # and silently run the full inventory. That is a wrong cluster size
+          # that still produces a green recap and a plausible-looking record.
+          - node_count | string is match('^[0-9]+$')
+          - (node_count | int) <= (groups['all'] | length)
+          - (clients | int) >= 1
+          - (load_nodes | length) >= (clients | int)
+          # target=one hammers the highest rank, which must therefore be a
+          # pure server: with clients == the cluster size it would be a client
+          # hammering itself. The binary refuses the same configuration.
+          - load_target != 'one' or (load_nodes | length) > (clients | int)
+        fail_msg: >-
+          need {{ clients }} client hosts (plus one non-client when
+          load_target=one) within a cluster of {{ load_nodes | length }}
+          (node_count={{ node_count }}, inventory has
+          {{ groups['all'] | length }}); node_count must be a non-negative
+          integer -- 0 (= all hosts) or between the client count and the
+          inventory size
+
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in load_nodes
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    # The IPoIB address scheme (<ipoib_subnet>.<last octet of cluster_ip>) is the one
+    # rdma.yaml assigns; `just rdma <preset>` must have run first. It preserves
+    # the cluster_ip ordering, so the rank order above holds on this plane too.
+    - name: Select this node's run interface and run IP (IPoIB plane or cluster LAN)
+      when: inventory_hostname in load_nodes
+      set_fact:
+        run_iface: "{{ ipoib_iface if (use_ipoib | bool) else (iface_lookup.stdout | trim) }}"
+        run_ip: "{{ (ipoib_subnet ~ '.' ~ cluster_ip.split('.')[-1]) if (use_ipoib | bool) else cluster_ip }}"
+
+    # Without this guard a missing IPoIB address is silent. The binaries would
+    # bind an address nobody can reach, and every node would sit in discovery
+    # until run_timeout. The recap would still be green (nothing here keys on
+    # the exit code). Fail fast instead, naming the node and the fix.
+    - name: Sanity-check {{ ipoib_iface }} bears the expected IPoIB address
+      when: use_ipoib | bool and inventory_hostname in load_nodes
+      shell: |
+        ip -br addr show {{ ipoib_iface }} | grep -q "{{ run_ip }}/24"
+      register: ipoib_ready
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the IPoIB plane is up
+      when: use_ipoib | bool and inventory_hostname in load_nodes
+      assert:
+        that: ipoib_ready.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ipoib_iface }} does not bear
+          {{ run_ip }}/24 -- run `just rdma <preset>` first to bring the
+          IPoIB plane up
+
+    # run_once + set_fact: ansible copies the resulting fact to every host in
+    # the play, so all of them expand the same string. That is the point.
+    # The task reads run_ip through hostvars, so it does not matter which host
+    # runs it. It must not carry a load_nodes gate: run_once evaluates the
+    # condition on the delegate alone, so a delegate outside the slice would
+    # skip the task for everyone. Only load_nodes are iterated, so a sliced run
+    # hands the binaries exactly node_count peers. They come in the IP order
+    # that makes peer-list position i the binary's rank i.
+    - name: Build the peer list (name=ip in ascending IP order, identical on every node)
+      run_once: true
+      set_fact:
+        peer_args: >-
+          {% for h in load_nodes %}{{ h }}={{ hostvars[h].run_ip }} {% endfor %}
+
+    # In the slice but not a client: a pure server, launched in the background.
+    # A client runs in the foreground so its LOAD-RESULT line is captured. A
+    # host outside the slice is not part of this run's cluster and launches
+    # nothing. An extra binary on the wire would answer with a replica the peer
+    # list does not contain. It would skew nothing but the machine's load, yet
+    # it would also survive into the next run.
+    - name: Name this host's register_load command line (a server in the background, a client in the foreground)
+      when: inventory_hostname in load_nodes
+      set_fact:
+        run_background_cmds: "{{ [load_cmd] if inventory_hostname not in client_nodes else [] }}"
+        run_foreground_cmd: "{{ load_cmd if inventory_hostname in client_nodes else '' }}"
+
+    - name: Launch the pure servers in the background
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    # The role runs the clients under `timeout run_timeout`. It caps a
+    # discovery hang (a peer down blocks Commpass::init forever), and it is
+    # also the normal end of a client, which serves on after printing its
+    # result. The output is captured either way; the assertion below decides.
+    - name: Run the clients (block until the load finishes; print LOAD-RESULT) and collect every host's output
+      include_role:
+        name: commpass_run
+        tasks_from: collect
+
+    - name: Show each client's LOAD-RESULT line
+      when: inventory_hostname in client_nodes
+      debug:
+        msg: "{{ run_output.stdout | split('\n') | select('match', '^LOAD-RESULT') | list }}"
+
+    # The header's success criterion, enforced. The exit code says nothing
+    # here: `timeout` ending a client is the normal end (rc 124), and the role
+    # swallows a real abort (rc 134) just the same. So the LOAD-RESULT line is
+    # the only evidence the load actually ran. Without this assert the recap
+    # is green whatever happened. An aborted run would be recorded in the
+    # result file with no LOAD-RESULT record: data, indistinguishable from a
+    # measurement.
+    #
+    # Only the clients are checked (they are the only ones that produce a
+    # line). The play's any_errors_fatal makes one failure here abort every
+    # host, including the pure servers. Those would otherwise sail past this
+    # task and run the role's write step by themselves. A partial run
+    # therefore ends red with no result file, never with a half-empty one.
+    - name: Assert every client printed a LOAD-RESULT line
+      when: inventory_hostname in client_nodes
+      assert:
+        that: (run_output.stdout | split('\n') | select('match', '^LOAD-RESULT') | list | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: no LOAD-RESULT line -- the load aborted or
+          never finished (a stall to run_timeout looks the same). Re-run with
+          -v for this task's full stdout/stderr, check the pure servers'
+          {{ run_log_dir }}/register_load-0.log (a server that never came up takes its clients'
+          operations with it), confirm load_mode=onesided only on an RDMA
+          backend with atomics, and re-read the AF_XDP / IPoIB prerequisites in
+          this play's header.
+
+    - name: Reap the register_load processes
+      include_role:
+        name: commpass_run
+        tasks_from: reap
+
+    - name: Write the result file
+      include_role:
+        name: commpass_run
+        tasks_from: write

@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "xl170-6",
+  "description": "6-node CloudLab Utah xl170 (ConnectX-4 Lx at 25 GbE, RoCE) in two 3-node groups. It re-tested RDMA hardware multicast over RoCE UD, which the `fd-xl170-final` campaign had found undelivered by the switch fabric of Utah.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "RoCE multicast delivery test (`examples/fd --plane mcast --probe` on RDMA, all-to-all and ring), with experiments on the IGMP or MLD join and on the NIC filter",
+  "served": "The failure-detection study of the paper on six xl170 nodes: the false-positive curves of the uFD and FiDe families.",
+  "params": {
+    "node_count": 6,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dsm",
+    "build_preset": "release"
+  }
+}

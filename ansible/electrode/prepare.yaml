@@ -1,0 +1,88 @@
+---
+# Electrode (NSDI'23) node prep: pin the kernel to mainline 5.8.0 and install
+# the build dependencies.
+#
+# Electrode's eBPF data plane is BMC-derived and pinned to kernel 5.8 (legacy
+# bpf_map_def maps, in-tree libbpf built against a 5.8 source tree). It does
+# not build/load on a newer kernel. UBUNTU20-64-STD ships 5.4, so the play
+# upgrades to mainline 5.8.0 via the pimlie script and reboots into it,
+# matching the paper's environment exactly.
+#
+# Idempotent: the kernel step is skipped once `uname -r` reports 5.8.
+
+- hosts: all
+  become: true
+  tasks:
+    - name: Require Ubuntu 20.04 (Electrode's environment)
+      fail:
+        msg: >-
+          Electrode reproduction targets Ubuntu 20.04 + kernel 5.8, but this host
+          reports {{ ansible_facts['distribution'] }}
+          {{ ansible_facts['distribution_version'] }}. Instantiate the cluster from
+          the electrode-* preset (UBUNTU20-64-STD).
+      when: not (ansible_facts['distribution'] == "Ubuntu"
+                 and ansible_facts['distribution_version'] == "20.04")
+
+    - name: Check current kernel
+      command: uname -r
+      register: uname_r
+      changed_when: false
+
+    - name: Upgrade to mainline kernel 5.8.0 and reboot into it
+      when: "'5.8.' not in uname_r.stdout"
+      block:
+        - name: Fetch ubuntu-mainline-kernel.sh
+          get_url:
+            url: https://raw.githubusercontent.com/pimlie/ubuntu-mainline-kernel.sh/master/ubuntu-mainline-kernel.sh
+            dest: /usr/local/bin/ubuntu-mainline-kernel.sh
+            mode: '0755'
+
+        # --yes assumes yes on all prompts (non-interactive). The README runs
+        # this interactively (`-i 5.8.0`); --yes is the batch equivalent.
+        - name: Install mainline kernel 5.8.0
+          command: bash /usr/local/bin/ubuntu-mainline-kernel.sh -i 5.8.0 --yes
+          changed_when: true
+
+        - name: Reboot into the 5.8 kernel
+          reboot:
+            reboot_timeout: 600
+
+        - name: Re-read kernel after reboot
+          command: uname -r
+          register: uname_after
+          changed_when: false
+
+        - name: Fail if not on 5.8 after reboot
+          fail:
+            msg: "Expected kernel 5.8.* after reboot, got '{{ uname_after.stdout }}'"
+          when: "'5.8.' not in uname_after.stdout"
+
+    - name: Install Electrode build dependencies
+      apt:
+        update_cache: yes
+        pkg:
+          - llvm
+          - clang
+          - gpg
+          - curl
+          - tar
+          - xz-utils
+          - make
+          - gcc
+          - flex
+          - bison
+          - libssl-dev
+          - libelf-dev
+          - protobuf-compiler
+          - pkg-config
+          - libunwind-dev
+          - libprotobuf-dev
+          - libevent-dev
+          - libgtest-dev
+          - git
+          # bpftool, for inspecting the eBPF maps/programs while debugging the XDP
+          # datapath (e.g. dumping map_quorum / drop counters). No bpftool matches
+          # the mainline 5.8 kernel, but the focal 5.4 bpftool from linux-tools
+          # works fine for map/prog ops; call it at /usr/lib/linux-tools-*/bpftool.
+          - linux-tools-generic
+          - linux-tools-common

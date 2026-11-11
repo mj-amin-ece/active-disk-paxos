@@ -1,0 +1,20 @@
+---
+# Build commpass on every node using the configured CMake preset.
+#
+# build_preset is set in the inventory; override on the CLI with
+#   ansible-playbook build.yaml -e build_preset=debug
+
+- hosts: all
+  tasks:
+    - name: Configure with cmake preset {{ build_preset }}
+      command:
+        chdir: "{{ base_dir }}"
+        cmd: "cmake --preset {{ build_preset }}"
+
+    - name: Build with cmake preset {{ build_preset }}
+      command:
+        chdir: "{{ base_dir }}"
+        # The tsan build runs the test binaries at build time (gtest discovery), which
+        # ThreadSanitizer refuses under ASLR ("unexpected memory mapping"): setarch -R, as
+        # unit_tests.yaml already does for the same preset.
+        cmd: "{{ 'setarch -R ' if build_preset == 'tsan' else '' }}cmake --build --preset {{ build_preset }} -j {{ ansible_facts.processor_vcpus | default(4) }}"

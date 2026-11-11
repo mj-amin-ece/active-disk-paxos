@@ -1,0 +1,115 @@
+---
+# collect: this host's foreground program run to its end, or the play's wait
+# when every program is in the background. Then the probes after, every log
+# read, and the fact `run_output` = {stdout, stderr, rc} left on the host.
+
+# The "before" snapshot is taken here when the play asks (run_probe_before:
+# collect). That is after the launch and the play's own pause, so the window
+# covers the foreground programs' load only (vr.yaml: the clients).
+- name: Snapshot the CPU counters before the run, at the collect step
+  shell: "grep '^cpu' /proc/stat"
+  register: run_cpu_before
+  changed_when: false
+  when: run_probes | bool and run_probe_before == 'collect' and inventory_hostname in run_hosts
+
+- name: Capture the clock-sync state, at the collect step
+  shell: "timedatectl timesync-status 2>/dev/null | grep -E 'Offset|Server' || timedatectl show -p NTPSynchronized || true"
+  register: run_ntp
+  changed_when: false
+  failed_when: false
+  when: run_probes | bool and run_probe_before == 'collect' and inventory_hostname in run_hosts
+
+# `timeout` bounds the run at the play's level: a program's own watchdog only
+# starts after Commpass::init, so a hang during discovery (a peer down) would
+# otherwise block the play forever. On a timeout (rc 124) failed_when: false
+# lets the play continue to the probes and the reap; the play's own assertion
+# on the output decides. Line-buffered like the background programs: a program
+# `timeout` ends (an active node that serves on after its result) must not
+# lose its unflushed record lines.
+- name: Run the foreground {{ run_name }} program of this host (blocks until it finishes)
+  shell:
+    chdir: "{{ base_dir }}"
+    cmd: >-
+      timeout {{ run_timeout }} stdbuf -oL -eL
+      {% if run_env | string | length > 0 %}env {{ run_env }}{% endif %}
+      {% if run_rt_prio | string | length > 0 %}chrt -f {{ run_rt_prio }}{% endif %}
+      {% if run_pin_core | string | length > 0 %}taskset -c {{ run_pin_core }}{% endif %}
+      {% if run_wrapper | string | length > 0 %}{{ run_wrapper }}{% endif %}
+      {{ run_foreground_cmd }}
+  register: run_fg
+  changed_when: false
+  failed_when: false
+  when: inventory_hostname in run_hosts and run_foreground_cmd | string | length > 0
+
+- name: Let the run play out ({{ run_wait_s }} s)
+  run_once: true
+  pause:
+    seconds: "{{ run_wait_s | int }}"
+  when: run_wait_s | int > 0
+
+# Polled every 2 s, bounded by run_timeout; the play's assertion names the host
+# that never got there (the exhausted wait is not a failure here).
+- name: Wait for this host's {{ run_wait_for.prefix | default('') }} lines ({{ run_wait_for.count | default(0) }})
+  shell: "cat {{ run_log_dir }}/{{ run_name }}-*.log 2>/dev/null | grep -c '^{{ run_wait_for.prefix }}' || true"
+  register: run_wait_count
+  until: (run_wait_count.stdout | trim | int) >= (run_wait_for.count | int)
+  retries: "{{ ((run_timeout | int) / 2) | round(0, 'ceil') | int }}"
+  delay: 2
+  changed_when: false
+  failed_when: false
+  when: inventory_hostname in run_hosts and run_wait_for | length > 0
+
+- name: Snapshot the CPU counters after the run (before the reap, while the programs still run)
+  shell: "grep '^cpu' /proc/stat"
+  register: run_cpu_after
+  changed_when: false
+  when: run_probes | bool and inventory_hostname in run_hosts
+
+# The logs are read BEFORE the reap: a reap kills node by node, and a survivor's
+# reaction to its predecessor's death is a teardown artefact the record would
+# otherwise carry. A log that is not there (the program never started) reads
+# as empty: the play's assertion names the host.
+- name: Read this host's background logs
+  shell: "cat {{ run_log_dir }}/{{ run_name }}-*.log 2>/dev/null; true"
+  register: run_bg
+  changed_when: false
+  failed_when: false
+  when: inventory_hostname in run_hosts and run_background_cmds | length > 0
+
+# The profile: when the wrapper recorded one, its report is written in text on
+# the host (the symbols are there) and fetched beside the result file as
+# <result>.<host>.perf.txt and <result>.<host>.perf-children.txt. There are
+# two reports. One is the self time per symbol with its callers (where the
+# cycles are spent). The other is the inclusive time per symbol: what each
+# path under the program costs, an await's subtree beside the spin of the
+# serving-on.
+- name: Report this host's profile ({{ run_perf_out }})
+  shell: |
+    perf report --stdio --no-children --percent-limit 0.5 -i {{ run_perf_out }} > {{ run_perf_out }}.txt 2>&1 || true
+    perf report --stdio --children -g none --percent-limit 0.5 -i {{ run_perf_out }} > {{ run_perf_out }}.children.txt 2>&1 || true
+  changed_when: false
+  when: inventory_hostname in run_hosts and run_perf_out | string | length > 0
+
+- name: Fetch this host's profile reports beside the result file
+  fetch:
+    src: "{{ run_perf_out }}{{ item.suffix }}"
+    dest: "{{ results_file | realpath | dirname }}/{{ results_file | basename | splitext | first }}.{{ inventory_hostname }}.{{ item.name }}.txt"
+    flat: true
+    fail_on_missing: false
+  loop:
+    - { suffix: ".txt", name: "perf" }
+    - { suffix: ".children.txt", name: "perf-children" }
+  loop_control:
+    label: "{{ item.name }}"
+  when: inventory_hostname in run_hosts and run_perf_out | string | length > 0 and results_file | length > 0
+
+# The foreground's output when the host ran one (its background logs, if any,
+# appended after a newline); else the background logs as stdout, rc null.
+- name: Record this host's output as a fact
+  set_fact:
+    run_output: >-
+      {{ {'stdout': run_fg.stdout ~ (('\n' ~ run_bg.stdout) if (run_bg is defined and run_bg is not skipped and run_bg.stdout | length > 0) else ''),
+          'stderr': run_fg.stderr, 'rc': run_fg.rc}
+         if (run_fg is defined and run_fg is not skipped)
+         else {'stdout': (run_bg.stdout if (run_bg is defined and run_bg is not skipped) else ''), 'stderr': '', 'rc': None} }}
+  when: inventory_hostname in run_hosts

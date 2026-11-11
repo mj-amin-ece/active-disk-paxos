@@ -1,0 +1,73 @@
+---
+# Build Electrode's eBPF handler + replica/client binaries.
+#
+# Prereq (one-time, slow): the BMC build compiles against a full 5.8 kernel
+# source tree and the in-tree libbpf, fetched by kernel-src-download.sh +
+# kernel-src-prepare.sh. Run electrode/configure.yaml first so CLUSTER_SIZE /
+# eths[] / config.txt are in place before make.
+#
+# Variables:
+# - electrode_base_dir: clone location (default /local/electrode).
+# - electrode_opt_flags: which optimizations to compile in (default: all
+#   three, matching the paper's headline numbers).
+
+- hosts: all
+  become: true
+  vars:
+    electrode_base_dir: "/local/electrode"
+    electrode_opt_flags: "-DTC_BROADCAST -DFAST_QUORUM_PRUNE -DFAST_REPLY"
+    electrode_f: 1
+  tasks:
+    - name: Verify the running kernel is 5.8 (Electrode's eBPF only builds against 5.8)
+      command: uname -r
+      register: uname_r
+      changed_when: false
+      failed_when: "'5.8.' not in uname_r.stdout"
+
+    # The build is f-agnostic (it just compiles whatever CLUSTER_SIZE the last
+    # electrode/configure.yaml baked into fast_common.h). Assert they agree so a
+    # `configure f=1; build f=2` mismatch fails loudly instead of silently
+    # producing a wrong-cluster-size binary.
+    - name: Verify configured CLUSTER_SIZE matches f (run electrode-configure first)
+      shell:
+        chdir: "{{ electrode_base_dir }}/xdp-handler"
+        cmd: |
+          cs=$(grep -oE '#define CLUSTER_SIZE +[0-9]+' fast_common.h | grep -oE '[0-9]+$')
+          echo "CLUSTER_SIZE=$cs expected=$(( 2*{{ electrode_f }}+1 )) (f={{ electrode_f }})"
+          test "$cs" -eq "$(( 2*{{ electrode_f }}+1 ))"
+      changed_when: false
+
+    - name: Download the 5.8 kernel tarball (slow, one-time)
+      command:
+        chdir: "{{ electrode_base_dir }}"
+        cmd: bash kernel-src-download.sh
+        creates: "{{ electrode_base_dir }}/linux-5.8.tar.xz"
+
+    - name: Extract + prepare the kernel source tree (slow, one-time)
+      command:
+        chdir: "{{ electrode_base_dir }}"
+        cmd: bash kernel-src-prepare.sh
+        creates: "{{ electrode_base_dir }}/xdp-handler/linux/Makefile"
+
+    - name: Build the eBPF handler (xdp-handler)
+      shell:
+        chdir: "{{ electrode_base_dir }}/xdp-handler"
+        cmd: make clean && make EXTRA_CFLAGS="{{ electrode_opt_flags }}"
+
+    # Guard against the flag-drop that crippled accelerated runs: if
+    # FAST_QUORUM_PRUNE was requested but the macros never reached clang, the
+    # XDP entry `fastPaxos` collapses to a ~16-byte XDP_PASS stub. Fail loudly.
+    - name: Verify the eBPF entry is not a stub when quorum-prune is requested
+      shell:
+        chdir: "{{ electrode_base_dir }}/xdp-handler"
+        cmd: |
+          sz=$(objdump -h fast_kern.o 2>/dev/null | awk '$2=="fastPaxos"{print $3}')
+          echo "fastPaxos section = 0x${sz:-0} bytes"
+          test "$(printf '%d' 0x${sz:-0})" -gt 256
+      changed_when: false
+      when: "'FAST_QUORUM_PRUNE' in electrode_opt_flags"
+
+    - name: Build the replica + client (top-level)
+      shell:
+        chdir: "{{ electrode_base_dir }}"
+        cmd: make clean && make PARANOID=0 CXXFLAGS="{{ electrode_opt_flags }}" -j {{ ansible_facts.processor_vcpus | default(4) }}

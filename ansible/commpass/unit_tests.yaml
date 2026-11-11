@@ -1,0 +1,53 @@
+---
+# The Google Test suite on the first host, as root, so that the tests which
+# skip without CAP_NET_ADMIN (they load XDP programs) actually run. The first
+# node is a Linux machine where running the XDP-loading tests as root is
+# harmless, which the developer's own machine is not. So the cell runs there
+# on every tier.
+- hosts: all
+  become: true
+  vars:
+    first_host: "{{ (groups['all'] | sort)[0] }}"
+    build_first: false   # configure and build build_preset before the run (the sanitizer cells)
+  tasks:
+    - name: Configure and build the {{ build_preset }} preset first
+      when: inventory_hostname == first_host and (build_first | bool)
+      shell:
+        chdir: "{{ base_dir }}"
+        # tsan aborts at start-up on kernels with 32-bit mmap randomisation
+        # ('unexpected memory mapping'); ASLR is off for the build (test
+        # discovery runs the binary) and the run under that preset.
+        cmd: "{{ 'setarch -R ' if build_preset == 'tsan' else '' }}sh -c 'cmake --preset {{ build_preset }} && cmake --build --preset {{ build_preset }}'"
+      async: 3000
+      poll: 15
+      changed_when: true
+
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname == first_host
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    # COMMPASS_TEST_IFACE: the NIC-bound tests (discovery, queues, XDP links,
+    # timers on a real instance) read it and skip without it.
+    # ctest_args: extra ctest arguments, e.g. "-R Discover" (just vm-test).
+    - name: ctest --preset {{ build_preset }} on {{ first_host }} (COMMPASS_TEST_IFACE={{ iface_lookup.stdout | default('') | trim }})
+      when: inventory_hostname == first_host
+      command:
+        chdir: "{{ base_dir }}"
+        cmd: "{{ 'setarch -R ' if build_preset == 'tsan' else '' }}ctest --preset {{ build_preset }} --output-on-failure {{ ctest_args | default('') }}"
+      environment:
+        COMMPASS_TEST_IFACE: "{{ iface_lookup.stdout | trim }}"
+      async: 900
+      poll: 10
+      register: ctest_out
+      changed_when: false
+
+    - name: Show the summary
+      when: inventory_hostname == first_host
+      debug:
+        msg: "{{ ctest_out.stdout_lines[-40:] }}"  # the count line, the three labels, the total and the skipped list, a line each. A shorter tail (fourteen lines) cuts the count line when eight tests skip (the r320's mlx4 skips the two AF_XDP steering tests).

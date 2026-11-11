@@ -1,0 +1,41 @@
+---
+# Sync the local commpass tree to every node.
+#
+# Run from your dev box. The source is the commpass repo root, two levels
+# above this directory. Excluded: build/, external/, .git/, the ansible/ tree
+# itself, and the local scratch .matrix/ and .superpowers/. Logs written
+# there while a deploy runs make rsync fail with 'files vanished'.
+
+- hosts: all
+  tasks:
+    - name: Ensure base_dir exists on the remote
+      file:
+        path: "{{ base_dir }}"
+        state: directory
+        mode: '0755'
+
+    - name: Sync commpass tree to the node
+      synchronize:
+        # The playbook lives at <repo>/ansible/commpass/deploy.yaml, so the
+        # repo root is two levels up: `playbook_dir | dirname | dirname`
+        # strips the trailing `commpass` then `ansible`. A bare relative
+        # `src: "../"` is mis-resolved to the playbook's own directory by
+        # ansible.posix in standalone-playbook mode.
+        src: "{{ playbook_dir | dirname | dirname }}/"
+        dest: "{{ base_dir }}/"
+        delete: yes
+        recursive: yes
+        rsync_opts:
+          - "--exclude=ansible/"
+          - "--exclude=cloudlab/.venv/"
+          - "--exclude=cloudlab/manifests/"
+          - "--exclude=build/"
+          - "--exclude=external/"
+          - "--exclude=.git/"
+          - "--exclude=.matrix/"
+          - "--exclude=.superpowers/"
+          - "--exclude=*.o"
+          - "--exclude=*.a"
+          - "--exclude=.cache/"
+          - "--exclude=compile_commands.json"
+          - "--exclude=__pycache__/"

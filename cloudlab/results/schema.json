@@ -1,0 +1,248 @@
+{
+  "$defs": {
+    "HostOutput": {
+      "description": "What one host printed: the foreground program's stdout and stderr with its exit code, or a background log as stdout.",
+      "properties": {
+        "rc": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rc"
+        },
+        "stderr": {
+          "default": "",
+          "title": "Stderr",
+          "type": "string"
+        },
+        "stdout": {
+          "title": "Stdout",
+          "type": "string"
+        }
+      },
+      "required": [
+        "stdout"
+      ],
+      "title": "HostOutput",
+      "type": "object"
+    },
+    "Node": {
+      "description": "A host's state as the capabilities probe recorded it (`HostCaps`' fields).",
+      "properties": {
+        "driver": {
+          "title": "Driver",
+          "type": "string"
+        },
+        "interface": {
+          "title": "Interface",
+          "type": "string"
+        },
+        "ipoib": {
+          "default": false,
+          "title": "Ipoib",
+          "type": "boolean"
+        },
+        "kernel": {
+          "title": "Kernel",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "rx_queues": {
+          "title": "Rx Queues",
+          "type": "integer"
+        },
+        "tune_state": {
+          "title": "Tune State",
+          "type": "string"
+        },
+        "tuning": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Tuning",
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "interface",
+        "driver",
+        "kernel",
+        "rx_queues",
+        "tune_state"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "Probes": {
+      "description": "The role's optional snapshots around the run (`run_probes`).",
+      "properties": {
+        "cpu_after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cpu After"
+        },
+        "cpu_before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cpu Before"
+        },
+        "ntp": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ntp"
+        }
+      },
+      "title": "Probes",
+      "type": "object"
+    },
+    "RecordLine": {
+      "description": "One record line: the host that printed it, its prefix, its fields in print order.",
+      "properties": {
+        "fields": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Fields",
+          "type": "object"
+        },
+        "host": {
+          "title": "Host",
+          "type": "string"
+        },
+        "prefix": {
+          "title": "Prefix",
+          "type": "string"
+        }
+      },
+      "required": [
+        "host",
+        "prefix",
+        "fields"
+      ],
+      "title": "RecordLine",
+      "type": "object"
+    },
+    "Run": {
+      "properties": {
+        "commit": {
+          "title": "Commit",
+          "type": "string"
+        },
+        "dirty": {
+          "title": "Dirty",
+          "type": "boolean"
+        },
+        "finished": {
+          "title": "Finished",
+          "type": "string"
+        },
+        "play": {
+          "title": "Play",
+          "type": "string"
+        },
+        "started": {
+          "title": "Started",
+          "type": "string"
+        },
+        "tier": {
+          "title": "Tier",
+          "type": "string"
+        },
+        "variables": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "title": "Variables",
+          "type": "object"
+        }
+      },
+      "required": [
+        "started",
+        "finished",
+        "tier",
+        "play",
+        "variables",
+        "commit",
+        "dirty"
+      ],
+      "title": "Run",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/Node"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "probes": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Probes"
+      },
+      "title": "Probes",
+      "type": "object"
+    },
+    "raw": {
+      "additionalProperties": {
+        "$ref": "#/$defs/HostOutput"
+      },
+      "title": "Raw",
+      "type": "object"
+    },
+    "records": {
+      "items": {
+        "$ref": "#/$defs/RecordLine"
+      },
+      "title": "Records",
+      "type": "array"
+    },
+    "run": {
+      "$ref": "#/$defs/Run"
+    },
+    "schema": {
+      "default": 1,
+      "title": "Schema",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "run",
+    "nodes",
+    "records",
+    "raw"
+  ],
+  "title": "Result",
+  "type": "object"
+}

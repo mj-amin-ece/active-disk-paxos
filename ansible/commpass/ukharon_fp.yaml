@@ -1,0 +1,131 @@
+---
+# The false-positive rate benchmark of the failure detector, on `fp_node_count`
+# inventory nodes (two by default) from `fp_node_offset` in sorted order.
+# Through the commpass_run role (ansible/roles/commpass_run) it launches the
+# false-positive probe (examples/fd --probe) on the nodes. With two, each
+# monitors the other: a 2-node ring. It lets them run for run_s and
+# self-terminate (they print FD-FP-SUMMARY, then exit) and asserts every probe
+# reached its summary. With results_file it writes one result file
+# (docs/internal/reference/results.md): the nodes' output, the FD-* records
+# parsed, the variables, the commit.
+#
+# Vars: backend (udp|afxdp|rdma), hb_us, x_us (check_us or timeout_us, swept),
+# run_s, fd_flags (the probe variant, a JSON extra var), fd_isolation
+# (none|balanced|high), results_file. Intervals are microseconds.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    backend: udp
+    hb_us: 50
+    x_us: 1000
+    run_s: 20
+    # examples/fd and its variant flags: the default is the `ukharon_fp` row of the table in
+    # docs/internal/examples.md. Pass another probe row as a JSON extra var.
+    example: fd
+    fd_flags: "--topology ring --plane send --detect freeze --probe"
+    fd_isolation: none
+    # SCHED_FIFO priority for the FD process (empty = normal CFS). Setting it
+    # also disables RT throttling (sched_rt_runtime_us=-1), without which the
+    # kernel would inject a 50 ms stall per second into a busy-waiting probe.
+    rt_prio: ""
+    # FD_KERNEL_CORES passthrough: ignore|prefer|require (adopt isolcpus cores)
+    fd_kernel_cores: ""
+    fd_cores: ""   # e.g. 1,2-3: FD_CORES, the cores of the instance (empty: the choice by topology)
+    fd_queues: ""  # e.g. 0: FD_QUEUES, the NIC RX queue steered to the process (empty: the default of the backend)
+    fd_power: ""   # auto|high|balanced|low: FD_POWER, the loop's wait floor and the cores' power state
+    # Extra `env` assignments for the probe, e.g. "COMMPASS_XDP_CACHE=/tmp/xdp"
+    # (the multicast channel picks its RoCE v2 source GID itself)
+    fd_extra_env: ""
+    udp_multicast_group: ""   # e.g. 239.255.13.254: the multicast group of the UDP backend
+    results_file: ""
+    fp_node_count: 2
+    # Session offset into the sorted node list: three concurrent 3-node
+    # sessions on one inventory use offsets 0 / 3 / 6. The stale-kill and the
+    # reap of the role stay on this session's hosts (the default of
+    # run_reap_scope).
+    fp_node_offset: 0
+    fp_nodes: "{{ (groups['all'] | community.general.version_sort)[(fp_node_offset | int):(fp_node_offset | int) + (fp_node_count | int)] }}"
+    # This host's command line: the probe self-terminates after run_s.
+    fp_cmd: >-
+      ./build/{{ build_preset }}/examples/{{ example }} {{ fd_flags }}
+      {{ iface_lookup.stdout | trim }}
+      {{ backend }} {{ hb_us }} {{ x_us }} {{ run_s }}
+      {% for h in fp_nodes %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+    # The commpass_run role's inputs (ansible/roles/commpass_run/README.md).
+    run_play: ukharon_fp.yaml
+    run_name: "{{ example }}"
+    run_hosts: "{{ fp_nodes }}"
+    run_env: "FD_ISOLATION={{ fd_isolation }} FD_KERNEL_CORES={{ fd_kernel_cores }} FD_POWER={{ fd_power }} FD_CORES={{ fd_cores }} FD_QUEUES={{ fd_queues }} {{ fd_extra_env }}{{ (' COMMPASS_UDP_MULTICAST_GROUP=' ~ udp_multicast_group) if udp_multicast_group else '' }}"
+    run_rt_prio: "{{ rt_prio }}"
+    run_wait_s: "{{ (run_s | int) + 5 }}"
+    run_variables:
+      backend: "{{ backend }}"
+      hb_us: "{{ hb_us }}"
+      x_us: "{{ x_us }}"
+      run_s: "{{ run_s }}"
+      example: "{{ example }}"
+      fd_flags: "{{ fd_flags }}"
+      fd_isolation: "{{ fd_isolation }}"
+      rt_prio: "{{ rt_prio }}"
+      fd_kernel_cores: "{{ fd_kernel_cores }}"
+      fd_power: "{{ fd_power }}"
+      fd_cores: "{{ fd_cores }}"
+      fd_queues: "{{ fd_queues }}"
+      fd_extra_env: "{{ fd_extra_env }}"
+      udp_multicast_group: "{{ udp_multicast_group }}"
+      fp_node_count: "{{ fp_node_count }}"
+      fp_node_offset: "{{ fp_node_offset }}"
+  tasks:
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+      when: inventory_hostname in fp_nodes
+
+    - name: Disable RT throttling (rt_prio runs busy-wait FIFO threads)
+      when: inventory_hostname in fp_nodes and (rt_prio | string | length > 0)
+      shell: sysctl -w kernel.sched_rt_runtime_us=-1
+      changed_when: true
+
+    - name: Clear any stale XDP hook on the experiment interface
+      when: inventory_hostname in fp_nodes
+      shell: ip link set dev {{ iface_lookup.stdout | trim }} xdp off 2>/dev/null; true
+      changed_when: false
+
+    - name: Name this host's probe command line (both nodes in the background)
+      when: inventory_hostname in fp_nodes
+      set_fact:
+        run_background_cmds: ["{{ fp_cmd }}"]
+
+    - name: Launch the FP probe on both nodes (self-terminates after run_s)
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Wait for the run to finish (run_s + slack) and collect each node's log
+      include_role:
+        name: commpass_run
+        tasks_from: collect
+
+    - name: Every probe reached its summary (a node that aborted has none)
+      run_once: true
+      assert:
+        that: "'FD-FP-SUMMARY' in hostvars[item].run_output.stdout"
+        fail_msg: "{{ item }}: no FD-FP-SUMMARY in its log; the probe did not run to the end. Its last lines: {{ (hostvars[item].run_output.stdout | split('\n') | reject('equalto', '') | list)[-3:] | join(' / ') }}"
+      loop: "{{ fp_nodes }}"
+
+    - name: Reap the probes
+      include_role:
+        name: commpass_run
+        tasks_from: reap
+
+    - name: Write the result file
+      include_role:
+        name: commpass_run
+        tasks_from: write

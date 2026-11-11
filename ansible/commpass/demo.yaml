@@ -1,0 +1,61 @@
+---
+# A multi-node demo with its peers on the command line. The first node_count
+# hosts, in version-sorted order, each run
+#   `examples/<example> <iface> <args> h1=ip h2=ip ...`
+# and a program's role is its position in that list. The demos exit on their
+# own after printing what they demonstrate, so every host must return 0: 124
+# (the timeout wrapper) is a failure. `expect` is a regex the stdout of
+# run_nodes[expect_host_index] must match.
+#
+# Variables:
+# - example: the binary under build/<preset>/examples/.
+# - node_count: how many hosts take part (the demo's topology).
+# - args: words between the interface and the peers.
+# - run_s: the safety net.
+# - expect: regex one host's stdout must match ("" = no check).
+# - expect_host_index: which host (its position in the peer list).
+- hosts: all
+  become: true
+  vars:
+    example: receive
+    node_count: 3
+    args: ""
+    run_s: 60
+    expect: ""
+    expect_host_index: 0
+    run_nodes: "{{ (groups['all'] | community.general.version_sort)[:(node_count | int)] }}"
+  tasks:
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in run_nodes
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Run examples/{{ example }} on {{ run_nodes | join(', ') }}
+      when: inventory_hostname in run_nodes
+      command:
+        chdir: "{{ base_dir }}"
+        cmd: >-
+          timeout --signal=INT {{ run_s }} ./build/{{ build_preset }}/examples/{{ example }}
+          {{ iface_lookup.stdout | trim }} {{ args }}
+          {% for h in run_nodes %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+      async: "{{ (run_s | int) + 30 }}"
+      poll: 5
+      register: run_out
+      failed_when: run_out.rc != 0
+      changed_when: false
+
+    - name: Show output
+      when: inventory_hostname in run_nodes
+      debug:
+        var: run_out.stdout_lines
+
+    - name: Assert the expected line on {{ run_nodes[expect_host_index | int] }}
+      when: (expect | length) > 0 and inventory_hostname == run_nodes[expect_host_index | int]
+      assert:
+        that: run_out.stdout_lines | select('match', expect) | list | length > 0
+        fail_msg: "no line matching {{ expect }} in {{ inventory_hostname }}'s output: {{ run_out.stdout_lines }}"

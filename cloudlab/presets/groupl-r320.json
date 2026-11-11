@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "groupl-r320",
+  "description": "7-node APT r320 for group L of the distributed systems 26/27 project: Intel Xeon E5-2450, Mellanox ConnectX-3 (`mlx4_0`) with an InfiniBand port and an Ethernet port. The experiment LAN is on the Ethernet port, where RDMA runs as RoCE. `just rdma <preset>` brings up the InfiniBand port. AF_XDP runs in copy mode. The instructors create the experiment and send its manifest to the group.",
+  "cluster_hint": "apt.emulab.net",
+  "use_for": "distributed systems 26/27 group project: the r320 cluster of group L",
+  "params": {
+    "node_count": 7,
+    "hardware": "r320",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 0,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,226 @@
+---
+# Run examples/vr across the first 2f+1+clients cluster nodes.
+#
+# For fault-tolerance f, VR uses 2f+1 replicas + `clients` client nodes. The
+# first host is the primary, the next 2f are backups, and hosts 2f+2 .. are
+# the clients. So f=1 takes 4 nodes with one client, f=2 takes 6 and f=3
+# takes 8, matching Electrode's 3/5/7-replica configs.
+#
+# The run goes through the commpass_run role (ansible/roles/commpass_run). The
+# replicas are launched in the background (they serve in `run()` until reaped) and the
+# clients run in the foreground. The play therefore returns as soon as the
+# clients finish their load, not after a fixed window.
+# CPU /proc/stat snapshots bracket the run on every node (a parser turns the
+# deltas into busy%). With results_file set, the role writes one result file
+# (docs/internal/reference/results.md): the clients' VR-RESULT lines parsed,
+# every host's output, the probes, the variables, the commit.
+#
+# Variables:
+# - f: fault tolerance, default 1.
+# - backend: udp|afxdp|rdma|auto, default udp.
+# - requests: default 100000, per client node.
+# - load: logical clients per client node, default 1.
+# - retransmit_ms: per-client retransmit timeout, default 10.
+# - clients: client nodes, default 1. They are hosts 2f+2 .. 2f+1+clients in
+#   sorted inventory order. Each runs `load` logical clients on its own id
+#   range, so the total offered load is clients x load.
+# - results_file: controller path of the result file; empty = none.
+# - pin_core: pin every vr process to this core with taskset; empty =
+#   unpinned, the default and the baseline behavior.
+# - vr_env: an environment prefix for every vr process, e.g.
+#   AFXDP_UMEM_FRAMES=8192.
+# - vr_flags: the configuration flags of examples/vr.
+# - run_timeout: the clients' bound, default 320 s.
+# - kill_node and kill_after_s: the cell of the view change, a replica
+#   SIGKILLed mid-run (see the vars).
+#
+# The pin_core variable mirrors Electrode's replica layout: `taskset -c 1` with
+# the NIC IRQs on CPU 0 (see commpass/tune.yaml), so core 0 handles interrupts
+# and core 1 runs the protocol. Electrode leaves its multi-threaded client
+# unpinned. The commpass client is a single event-loop thread, so when
+# pin_core is set the client is pinned too. Opt-in, intended to be combined
+# with `just tune <preset> tuned`.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    f: 1
+    backend: udp
+    requests: 100000
+    load: 1
+    retransmit_ms: 10
+    results_file: ""
+    pin_core: ""
+    clients: 1
+    vr_env: ""
+    udp_multicast_group: ""   # e.g. 239.255.13.254: the multicast group of the UDP backend, COMMPASS_UDP_MULTICAST_GROUP for the program
+    # The configuration flags of examples/vr. "" is the lean VR and "--log" the
+    # vr_log configuration. "--log --execute-replicas --commit-broadcast" is the
+    # vr_equal configuration, and "--log --execute-replicas" is its attribution
+    # run (no commit broadcast).
+    vr_flags: ""
+    # The cell of the view change. kill_node is a 1-based index into vr_nodes or a host name (empty: nobody); it
+    # must be a replica. That replica gets SIGKILL kill_after_s seconds after its banner line. The banner means
+    # discovery is done, and the clients' load follows two seconds later. The view timer of the backups then
+    # elects the next primary and the clients' retransmissions rotate to it. The play asserts the view-change
+    # line in the log of a surviving replica, besides the clients' VR-RESULT.
+    kill_node: ""
+    kill_after_s: 3
+    kill_host: ""
+    vr_nodes: "{{ (groups['all'] | community.general.version_sort)[:(2 * (f | int) + 1 + (clients | int))] }}"
+    replica_nodes: "{{ (groups['all'] | community.general.version_sort)[:(2 * (f | int) + 1)] }}"
+    client_nodes: "{{ (groups['all'] | community.general.version_sort)[(2 * (f | int) + 1):(2 * (f | int) + 1 + (clients | int))] }}"
+    # The same command line on every node: the interface, the backend, the load, the quorum size, the peers.
+    # The binary under the examples directory is `vr` (the full example) or `clean/c_vr` (the paper's program on
+    # the current API: the normal case, no flags). Both take the same positional line and print the same VR-RESULT line.
+    binary: vr
+    vr_cmd: >-
+      ./build/{{ build_preset }}/examples/{{ binary }} {{ vr_flags }}
+      {{ iface_lookup.stdout | trim }}
+      {{ backend }} {{ requests }} {{ load }} {{ retransmit_ms }}
+      {{ 2 * (f | int) + 1 }}
+      {% for h in vr_nodes %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+    # The killer of a kill run: tools/kill_after_ready.py beside the replica, as the second background command
+    # of the kill host (dsm.yaml says why). It kills the program by name at the write time of the banner line
+    # plus kill_after_s, and prints a KILL-AT record in its own log. The play names the replica's log, so it
+    # sets the log directory.
+    run_log_dir: /tmp/commpass-run
+    kill_cmd: "python3 tools/kill_after_ready.py {{ run_log_dir }}/{{ run_name }}-0.log '{{ kill_host }}: backend ' {{ kill_after_s }} {{ run_name }}"
+    # The commpass_run role's inputs (ansible/roles/commpass_run/README.md).
+    run_play: vr.yaml
+    run_name: "{{ binary | basename }}"
+    run_hosts: "{{ vr_nodes }}"
+    run_probes: true
+    run_probe_before: collect   # the CPU window covers the clients' load only (taken after the replicas' launch and the discovery pause)
+    run_pin_core: "{{ pin_core }}"
+    run_env: "{{ vr_env }}{{ (' COMMPASS_UDP_MULTICAST_GROUP=' ~ udp_multicast_group) if udp_multicast_group else '' }}"
+    run_variables:
+      backend: "{{ backend }}"
+      udp_multicast_group: "{{ udp_multicast_group }}"
+      f: "{{ f }}"
+      replicas: "{{ 2 * (f | int) + 1 }}"
+      load: "{{ load }}"
+      clients: "{{ clients }}"
+      requests: "{{ requests }}"
+      retransmit_ms: "{{ retransmit_ms }}"
+      vr_flags: "{{ vr_flags }}"
+      binary: "{{ binary }}"
+      pin_core: "{{ pin_core }}"
+      kill_node: "{{ kill_node }}"
+      kill_after_s: "{{ kill_after_s }}"
+  tasks:
+    - name: Assert the inventory has enough hosts for 2f+1 replicas + clients
+      run_once: true
+      assert:
+        that: (groups['all'] | length) >= (2 * (f | int) + 1 + (clients | int))
+        fail_msg: >-
+          need {{ 2 * (f | int) + 1 + (clients | int) }} hosts
+          (2f+1 replicas + {{ clients }} clients), inventory has
+          {{ groups['all'] | length }}
+
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+      when: inventory_hostname in vr_nodes
+
+    - name: Resolve the node to kill (an index into vr_nodes, or a name)
+      when: kill_node != ""
+      run_once: true
+      set_fact:
+        kill_host: "{{ vr_nodes[(kill_node | int) - 1] if (kill_node | string) is match('^[0-9]+$') else kill_node }}"
+
+    - name: Assert the node to kill is a replica
+      when: kill_node != ""
+      run_once: true
+      assert:
+        that: kill_host in replica_nodes
+        fail_msg: >-
+          kill_node={{ kill_node }} names {{ kill_host }}, which is not one of
+          the replicas {{ replica_nodes }}: only a replica is killed.
+
+    - name: Name this host's vr command line (a replica in the background, the killer beside the replica to kill, a client in the foreground)
+      set_fact:
+        run_background_cmds: "{{ ([vr_cmd] if inventory_hostname in replica_nodes else []) + ([kill_cmd] if (kill_node != '' and inventory_hostname == kill_host) else []) }}"
+        run_foreground_cmd: "{{ vr_cmd if inventory_hostname in client_nodes else '' }}"
+      when: inventory_hostname in vr_nodes
+
+    - name: Launch the replicas (primary + backups) in the background
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Let the replicas reach their discovery phase
+      run_once: true
+      pause:
+        seconds: 3
+
+    - name: Run the clients (block until the load finishes; print VR-RESULT) and collect every host's output
+      include_role:
+        name: commpass_run
+        tasks_from: collect
+
+    - name: Show each client's VR-RESULT line
+      when: inventory_hostname in client_nodes
+      debug:
+        msg: "{{ run_output.stdout | split('\n') | select('match', '^VR-RESULT') | list }}"
+
+    # The header's success criterion, enforced (the exit code says nothing:
+    # timeout ending a client is its normal end). A client without its line
+    # stalled or aborted; the cell must not pass on that.
+    - name: Assert every client printed a VR-RESULT line
+      when: inventory_hostname in client_nodes
+      assert:
+        that: (run_output.stdout | split('\n') | select('match', '^VR-RESULT') | list | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: no VR-RESULT line -- the client aborted or
+          never finished. Its last stderr lines:
+          [{{ (run_output.stderr | split('\n'))[-3:] | join(' / ') }}].
+
+    # The client's own evidence: its WARNING when the reply's view names another primary. Only a load that was
+    # still running at the kill can have it. The view-change line of a surviving replica says a change happened,
+    # not that the load saw it. The library's log goes to stdout (logging.md), with the record lines.
+    - name: Assert every client saw the primary change (kill_node set)
+      when: kill_node != "" and inventory_hostname in client_nodes
+      assert:
+        that: (run_output.stdout | split('\n') | select('search', 'the primary changed') | list | length) > 0
+        fail_msg: >-
+          {{ inventory_hostname }}: no 'vr: the primary changed' line in the
+          client's log -- the load ended before the kill (size requests to
+          outlast kill_after_s plus the view timeout on this tier), or the
+          clients never reached the new primary.
+
+    - name: Read the surviving replicas' view-change lines (kill_node set)
+      when: kill_node != "" and inventory_hostname in replica_nodes and inventory_hostname != kill_host
+      shell: "grep -ah 'vr: view change: view' {{ run_logs[0] }} 2>/dev/null; true"
+      register: view_change_lines
+      changed_when: false
+
+    # The cell's success criterion besides the clients' lines. A run whose load ended before the kill, or whose
+    # backups never suspected the primary, has no view change and must not pass as one.
+    - name: Assert a surviving replica installed the next view (kill_node set)
+      when: kill_node != ""
+      run_once: true
+      assert:
+        that: >-
+          (replica_nodes | difference([kill_host]) | map('extract', hostvars, ['view_change_lines', 'stdout'])
+           | select('search', 'view change: view') | list | length) > 0
+        fail_msg: >-
+          no surviving replica logged 'vr: view change': the kill of {{ kill_host }}
+          landed after the load (size requests to outlast kill_after_s plus the
+          view timeout), or the backups never suspected the primary.
+
+    - name: Reap the vr processes
+      include_role:
+        name: commpass_run
+        tasks_from: reap
+
+    - name: Write the result file
+      include_role:
+        name: commpass_run
+        tasks_from: write

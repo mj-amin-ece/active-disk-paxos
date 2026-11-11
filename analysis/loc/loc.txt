@@ -1,0 +1,497 @@
+# Lines of code behind the paper's table (cloc code lines) -- analysis/loc/count_loc.py, see its docstring for the rule
+
+commpass 9506ff9; Electrode 0999991; det-bypass f7b746c; ukharon a4de6d3; swarm-kv 8eb67a9; cloc 2.10
+
+## The paper's table: protocol (with Electrode's offload) as quoted, and with the library the binary carries
+
+| figure | original | protocol | + library | commpass | protocol | ratio | ratio + library |
+|---|---|---|---|---|---|---|---|
+| Fig. 3 | Electrode | 2045 | 3897 | VR-C | 345 | 5.9x | 11.3x |
+| Fig. 4 | uFD probe | 460 | 776 | uFD-C (RDMA) | 61 | 7.5x | 12.7x |
+| Fig. 5 | FiDe probe | 218 | 486 | FiDe-C (RDMA) | 63 | 3.5x | 7.7x |
+| Fig. 5 | FiDe probe | 218 | 486 | FiDe-C (RDMA multicast) | 58 | 3.8x | 8.4x |
+| Figs. 7-8 | SWARM-ABD | 1936 | 4632 | ABD-C | 294 | 6.6x | 15.8x |
+
+Other pairings, for the record:
+
+| original | protocol | + library | commpass | protocol | ratio | ratio + library |
+|---|---|---|---|---|---|---|
+| uFD probe | 460 | 776 | uFD-C (one-sided read) | 49 | 9.4x | 15.8x |
+| uKharon (own detector) | 683 | 3823 | uFD-C (two-sided) | 61 | 11.2x | 62.7x |
+| uKharon (own detector) | 683 | 3823 | uFD-C (one-sided read) | 49 | 13.9x | 78.0x |
+
+The paper's table is the `+ library` column (each system with the framework it builds on: SpecPaxos for Electrode, dory for SWARM-ABD; Commpass is what we build on and is not counted), with the `protocol` column kept as a commented alternative in sec/eval.tex.
+Electrode with its transport modules only (lib/udptransport, lib/transport, lib/transportcommon: 941): 2986 against VR-C 345, 8.7x; an earlier draft's choice, kept so its numbers can be traced.
+
+Commpass backends, the datapath code every protocol in the table shares (include/backends/<b>, src/backends/<b>): udp 372, afxdp 874, rdma 2488 = 3734.
+
+## Commpass: the framework by action category and backend (every .h/.cpp of include/ and src/ in exactly one cell)
+
+| category | shared | UDP | AF_XDP | RDMA | total |
+|---|---|---|---|---|---|
+| generic | 5504 |  |  |  | 5504 |
+| communication | 1736 | 372 | 1192 | 1957 | 5257 |
+| time | 91 |  |  |  | 91 |
+| routines | 144 |  |  |  | 144 |
+| registers | 1519 |  |  | 531 | 2050 |
+| total | 8994 | 372 | 1192 | 2488 | 13046 |
+
+Listed apart, not presented in the paper: kernel-side actions and their code generation, 1560 lines. Library total 14606. The AF_XDP cell includes the eBPF redirect program the socket installs; the backend directories alone are the line above.
+
+## Totals per bucket
+
+| system | protocol | offload | library | harness | apart | unused |
+|---|---|---|---|---|---|---|
+| Electrode | 1333 | 712 | 1852 | 959 | 334 | 269 |
+| uFD probe | 460 | 0 | 316 | 544 | 0 | 0 |
+| FiDe probe | 218 | 0 | 268 | 545 | 0 | 0 |
+| uKharon (own detector) | 683 | 0 | 3140 | 0 | 2097 | 0 |
+| SWARM-ABD | 1936 | 0 | 2696 | 507 | 0 | 386 |
+| VR-C | 345 | 0 | 0 | 135 | 0 | 0 |
+| uFD-C (two-sided) | 61 | 0 | 0 | 186 | 0 | 0 |
+| uFD-C (one-sided read) | 49 | 0 | 0 | 186 | 0 | 0 |
+| FiDe-C (one-sided write) | 63 | 0 | 0 | 186 | 0 | 0 |
+| FiDe-C (multicast) | 58 | 0 | 0 | 186 | 0 | 0 |
+| ABD-C | 294 | 0 | 0 | 111 | 0 | 0 |
+
+## Manifest: every counted line, by system and bucket (paths relative to each repository)
+
+### Electrode
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 447 | `vr/replica.cc [normal-case methods, as compiled]` | VRReplica 13, GenerateNonce 7, AmLeader 3, CommitUpTo 30, SendPrepareOKs 26, EnterView 22, SendNullCommit 11, UpdateClientTable 10, ResendPrepare 12, CloseBatch 29, ReceiveMessage 64, HandleRequest 82, HandleUnloggedRequest 11, HandlePrepare 61, HandlePrepareOK 38, HandleCommit 28 |
+| protocol | 43 | `vr/replica.cc [glue to the eBPF handler]` | prepare_polling 8, ModifyKernelState 18, HandlePrepare_Kernel 17; request_polling is FAST_BATCH-only and compiles out |
+| protocol | 113 | `vr/replica.cc [includes, statics, helpers outside methods]` |  |
+| protocol | 148 | `vr/client.cc` |  |
+| protocol | 53 | `vr/client.h` |  |
+| protocol | 105 | `vr/replica.h` |  |
+| protocol | 100 | `vr/vr-proto.proto` | message schema (protobuf) |
+| protocol | 39 | `common/log-impl.h` | the replication log; commpass has no equivalent, VR-C writes its own |
+| protocol | 145 | `common/log.cc` | the replication log; commpass has no equivalent, VR-C writes its own |
+| protocol | 76 | `common/log.h` | the replication log; commpass has no equivalent, VR-C writes its own |
+| protocol | 64 | `common/quorumset.h` | quorum counting; commpass has no equivalent, VR-C writes its own |
+| offload | 392 | `xdp-handler/fast_kern.c [as compiled]` | the eBPF programs: request, prepare, prepare-ok handling, fast reply, quorum pruning, tc broadcast |
+| offload | 281 | `xdp-handler/fast_user.c` | loads the programs, fills the maps |
+| offload | 39 | `xdp-handler/fast_common.h` | shared constants and structs |
+| library | 30 | `common/client.cc` | client base class |
+| library | 36 | `common/client.h` | client base class |
+| library | 22 | `common/replica-inl.h` | replica base class |
+| library | 51 | `common/replica.cc` | replica base class |
+| library | 53 | `common/replica.h` | replica base class |
+| library | 11 | `common/request.proto` | request/reply schema (protobuf) |
+| library | 23 | `lib/assert.h` | assertions |
+| library | 144 | `lib/configuration.cc` | cluster configuration file parsing |
+| library | 72 | `lib/configuration.h` | cluster configuration file parsing |
+| library | 30 | `lib/hash.h` | hash function declarations |
+| library | 324 | `lib/message.cc` | protobuf message framing and serialization |
+| library | 82 | `lib/message.h` | protobuf message framing and serialization |
+| library | 60 | `lib/transport.cc` | the transport interface and its UDP implementation, inherited from Speculative Paxos |
+| library | 61 | `lib/transport.h` | the transport interface and its UDP implementation, inherited from Speculative Paxos |
+| library | 127 | `lib/transportcommon.h` | the transport interface and its UDP implementation, inherited from Speculative Paxos |
+| library | 591 | `lib/udptransport.cc` | the transport interface and its UDP implementation, inherited from Speculative Paxos |
+| library | 102 | `lib/udptransport.h` | the transport interface and its UDP implementation, inherited from Speculative Paxos |
+| library | 33 | `lib/viewstamp.h` | viewstamp type |
+| harness | 308 | `lib/latency.cc` | benchmark latency statistics |
+| harness | 76 | `lib/latency.h` | benchmark latency statistics |
+| harness | 19 | `lib/latency-format.proto` | schema of the latency statistics |
+| harness | 192 | `bench/replica.cc` | the measured binaries' main(): argument parsing and the load generator |
+| harness | 214 | `bench/client.cc` | the measured binaries' main(): argument parsing and the load generator |
+| harness | 116 | `bench/benchmark.cc` | the measured binaries' main(): argument parsing and the load generator |
+| harness | 34 | `bench/benchmark.h` | the measured binaries' main(): argument parsing and the load generator |
+| apart | 334 | `vr/replica.cc [view change, state transfer, recovery]` | SendRecoveryMessages 10, RequestStateTransfer 18, StartViewChange 16, HandleRequestStateTransfer 20, HandleStateTransfer 44, HandleStartViewChange 44, HandleDoViewChange 85, HandleStartView 35, HandleRecovery 22, HandleRecoveryResponse 40 |
+| unused | 269 | `lib/lookup3.cc` | the hash functions lib/hash.h declares: linked through LIB-message, never called by any counted file |
+
+### uFD probe
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 460 | `rdma/ud_pingpong.c` | verbs plumbing and the ring logic in one file; functions: init_pp_buffer 11, pp_init_context 113, pp_close_context 42, pp_post_recv 18, pp_post_send 22, parse_single_wc 47, pp_ib_connect 36, pp_send_single_packet 8, sigint_handler 4, main 116 |
+| library | 49 | `rdma/src/ib_net.c [functions called]` | ib_device_find_by_name, ib_get_local_info, ib_print_node_info (from the compiler) |
+| library | 91 | `common/net.c [functions called]` | exchange_data, start_sending_packets (from the compiler) |
+| library | 6 | `common/utils.c [functions called]` | get_time_ns (from the compiler) |
+| library | 16 | `rdma/src/ib_net.h` | header |
+| library | 5 | `rdma/src/pingpong.h` | header |
+| library | 98 | `common/common.h` | header |
+| library | 38 | `common/net.h` | header |
+| library | 13 | `common/bitset.h` | header |
+| harness | 61 | `common/utils.c [functions not called]` |  |
+| harness | 108 | `rdma/src/args.c` | argument parsing |
+| harness | 15 | `rdma/src/args.h` | argument parsing |
+| harness | 282 | `common/persistence.c` | result persistence |
+| harness | 68 | `common/persistence.h` | result persistence |
+| harness | 10 | `common/utils.h` | utility declarations |
+
+### FiDe probe
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 140 | `xdp/pp_pure.c` | the user-space side; functions: send_packet 13, send_packets 12, receive_packets 17, start_client 28, main 56 |
+| protocol | 78 | `xdp/pingpong_pure.c` | the XDP timestamping program (eBPF C) |
+| library | 79 | `xdp/src/xdp-loading.c [functions called]` | read_xdp_file, attach_xdp, detach_xdp (from the compiler) |
+| library | 36 | `common/net.c [functions called]` | start_sending_packets, get_sender_thread (from the compiler) |
+| library | 6 | `common/utils.c [functions called]` | get_time_ns (from the compiler) |
+| library | 11 | `xdp/src/xdp-loading.h` | header |
+| library | 98 | `common/common.h` | header |
+| library | 38 | `common/net.h` | header |
+| harness | 61 | `common/utils.c [functions not called]` |  |
+| harness | 109 | `xdp/src/args.c` | argument parsing |
+| harness | 15 | `xdp/src/args.h` | argument parsing |
+| harness | 282 | `common/persistence.c` | result persistence |
+| harness | 68 | `common/persistence.h` | result persistence |
+| harness | 10 | `common/utils.h` | utility declarations |
+
+### uKharon (own detector)
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 33 | `membership/src/internal/controller/hb-counter/counter.hpp` | the detector |
+| protocol | 59 | `membership/src/internal/controller/hb-counter/controller.hpp` | the detector |
+| protocol | 143 | `membership/src/internal/controller/hb-poller/poller.hpp` | the detector |
+| protocol | 94 | `membership/src/internal/controller/hb-poller/controller.hpp` | the detector |
+| protocol | 94 | `membership/src/internal/controller/failure-broadcaster.hpp` | module the detector cannot run without |
+| protocol | 119 | `membership/src/internal/rpc/unilateral-connection.hpp` | module the detector cannot run without |
+| protocol | 50 | `membership/src/internal/rpc/unilateral-connector.hpp` | module the detector cannot run without |
+| protocol | 23 | `membership/src/internal/controller/config.hpp` | module the detector cannot run without |
+| protocol | 68 | `membership/src/default-config.hpp` | module the detector cannot run without |
+| library | 45 | `conn/src/manager/uniform-rc.hpp` | RC/UD connections and queue-pair exchange |
+| library | 264 | `conn/src/rc.cpp` | RC/UD connections and queue-pair exchange |
+| library | 131 | `conn/src/rc.hpp` | RC/UD connections and queue-pair exchange |
+| library | 233 | `conn/src/ud.cpp` | RC/UD connections and queue-pair exchange |
+| library | 292 | `conn/src/ud.hpp` | RC/UD connections and queue-pair exchange |
+| library | 120 | `conn/src/wr-builder.hpp` | RC/UD connections and queue-pair exchange |
+| library | 243 | `ctrl/src/block.cpp` | device and protection-domain control |
+| library | 103 | `ctrl/src/block.hpp` | device and protection-domain control |
+| library | 136 | `ctrl/src/device.cpp` | device and protection-domain control |
+| library | 93 | `ctrl/src/device.hpp` | device and protection-domain control |
+| library | 2 | `extern/src/ibverbs.hpp` | external library wrappers |
+| library | 186 | `memory/src/internal/heartbeat.cpp` | pinned memory |
+| library | 37 | `memory/src/internal/heartbeat.hpp` | pinned memory |
+| library | 148 | `memory/src/locked-memory.cpp` | pinned memory |
+| library | 43 | `memory/src/locked-memory.hpp` | pinned memory |
+| library | 164 | `memory/src/pool/pool-allocator.hpp` | pinned memory |
+| library | 8 | `rpc/src/abstract-handler.hpp` | RPC |
+| library | 69 | `rpc/src/basic-client.hpp` | RPC |
+| library | 90 | `rpc/src/conn/rpc-parser.hpp` | RPC |
+| library | 59 | `rpc/src/conn/rpc-request.hpp` | RPC |
+| library | 32 | `rpc/src/internal/rpc-abstract-handler-decl.hpp` | RPC |
+| library | 59 | `rpc/src/internal/rpc-abstract-handler-def.hpp` | RPC |
+| library | 67 | `rpc/src/internal/rpc-server-decl.hpp` | RPC |
+| library | 176 | `rpc/src/internal/rpc-server-def.hpp` | RPC |
+| library | 8 | `rpc/src/server.hpp` | RPC |
+| library | 13 | `shared/src/branching.hpp` | logging, pinning, helpers |
+| library | 9 | `shared/src/internal/logger.hpp` | logging, pinning, helpers |
+| library | 19 | `shared/src/logger.cpp` | logging, pinning, helpers |
+| library | 71 | `shared/src/logger.hpp` | logging, pinning, helpers |
+| library | 17 | `shared/src/move-indicator.hpp` | logging, pinning, helpers |
+| library | 33 | `shared/src/pointer-wrapper.hpp` | logging, pinning, helpers |
+| library | 10 | `shared/src/types.hpp` | logging, pinning, helpers |
+| library | 55 | `shared/src/units.hpp` | logging, pinning, helpers |
+| library | 5 | `shared/src/unused-suppressor.hpp` | logging, pinning, helpers |
+| library | 49 | `special/src/init-array.cpp` | process setup |
+| library | 34 | `special/src/init-array.hpp` | process setup |
+| library | 12 | `special/src/proc-name.cpp` | process setup |
+| library | 5 | `special/src/proc-name.hpp` | process setup |
+| apart | 2097 | `membership/src [rest of the membership service]` | membership, leases, consensus glue |
+
+### SWARM-ABD
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 201 | `swarm-kv/src/oops_client.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 237 | `swarm-kv/src/oops_data_future.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 239 | `swarm-kv/src/oops_future.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 215 | `swarm-kv/src/oops_state.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 292 | `swarm-kv/src/relaxed_maxreg.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 469 | `swarm-kv/src/unreliable_maxreg.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 45 | `swarm-kv/src/tspointers.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 181 | `swarm-kv/src/layout.hpp` | register logic; the in-place build is a flag in the same files |
+| protocol | 3 | `swarm-kv/src/base.hpp` | shared types |
+| protocol | 54 | `swarm-kv/src/lru-cache.hpp` | the pointer cache the register state keeps |
+| library | 217 | `conn/src/rc-exchanger.hpp` | RC/UD connections and queue-pair exchange |
+| library | 291 | `conn/src/rc.cpp` | RC/UD connections and queue-pair exchange |
+| library | 145 | `conn/src/rc.hpp` | RC/UD connections and queue-pair exchange |
+| library | 120 | `conn/src/wr-builder.hpp` | RC/UD connections and queue-pair exchange |
+| library | 243 | `ctrl/src/block.cpp` | device and protection-domain control |
+| library | 103 | `ctrl/src/block.hpp` | device and protection-domain control |
+| library | 136 | `ctrl/src/device.cpp` | device and protection-domain control |
+| library | 93 | `ctrl/src/device.hpp` | device and protection-domain control |
+| library | 2 | `extern/src/ibverbs.hpp` | external library wrappers |
+| library | 2 | `extern/src/memcached.hpp` | external library wrappers |
+| library | 186 | `memory/src/internal/heartbeat.cpp` | pinned memory |
+| library | 37 | `memory/src/internal/heartbeat.hpp` | pinned memory |
+| library | 148 | `memory/src/locked-memory.cpp` | pinned memory |
+| library | 43 | `memory/src/locked-memory.hpp` | pinned memory |
+| library | 50 | `memstore/src/internal/announcer.hpp` | address exchange through memcached |
+| library | 151 | `memstore/src/store.cpp` | address exchange through memcached |
+| library | 35 | `memstore/src/store.hpp` | address exchange through memcached |
+| library | 13 | `shared/src/branching.hpp` | logging, pinning, helpers |
+| library | 66 | `shared/src/host.cpp` | logging, pinning, helpers |
+| library | 8 | `shared/src/host.hpp` | logging, pinning, helpers |
+| library | 8 | `shared/src/internal/logger.hpp` | logging, pinning, helpers |
+| library | 135 | `shared/src/internal/unused.hpp` | logging, pinning, helpers |
+| library | 80 | `shared/src/logger.cpp` | logging, pinning, helpers |
+| library | 71 | `shared/src/logger.hpp` | logging, pinning, helpers |
+| library | 17 | `shared/src/move-indicator.hpp` | logging, pinning, helpers |
+| library | 84 | `shared/src/pinning.cpp` | logging, pinning, helpers |
+| library | 14 | `shared/src/pinning.hpp` | logging, pinning, helpers |
+| library | 33 | `shared/src/pointer-wrapper.hpp` | logging, pinning, helpers |
+| library | 10 | `shared/src/types.hpp` | logging, pinning, helpers |
+| library | 55 | `shared/src/units.hpp` | logging, pinning, helpers |
+| library | 49 | `special/src/init-array.cpp` | process setup |
+| library | 34 | `special/src/init-array.hpp` | process setup |
+| library | 12 | `special/src/proc-name.cpp` | process setup |
+| library | 5 | `special/src/proc-name.hpp` | process setup |
+| harness | 151 | `swarm-kv/src/latency.hpp` | latency measurement, instrumented into the register logic |
+| harness | 308 | `swarm-kv/src/main.cpp` | driver: argument parsing, the YCSB loop, device and connection setup |
+| harness | 48 | `swarm-kv/src/main.hpp` | driver: argument parsing, the YCSB loop, device and connection setup |
+| unused | 28 | `swarm-kv/src/race/buckets.hpp` | RACE key index: locates keys, not on the measured single-key path (address cached after the first access) |
+| unused | 293 | `swarm-kv/src/race/client_index.hpp` | RACE key index: locates keys, not on the measured single-key path (address cached after the first access) |
+| unused | 65 | `swarm-kv/src/race/server_index.hpp` | RACE key index: locates keys, not on the measured single-key path (address cached after the first access) |
+
+### VR-C
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 345 | `analysis/loc/programs/vr/c_vr.cpp` | frozen at the tag paper-2026-09, not built |
+| harness | 135 | `analysis/loc/programs/vr_harness.h` | shared benchmark scaffolding |
+
+### uFD-C (two-sided)
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 61 | `analysis/loc/programs/ufd_two_sided/c_ufd_two_sided.cpp` | frozen at the tag paper-2026-09, not built |
+| harness | 186 | `analysis/loc/programs/fd_harness.h` | shared benchmark scaffolding |
+
+### uFD-C (one-sided read)
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 49 | `analysis/loc/programs/ufd_onesided_read/c_ufd_onesided_read.cpp` | frozen at the tag paper-2026-09, not built |
+| harness | 186 | `analysis/loc/programs/fd_harness.h` | shared benchmark scaffolding |
+
+### FiDe-C (one-sided write)
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 63 | `analysis/loc/programs/fide_onesided_write/c_fide_onesided_write.cpp` | frozen at the tag paper-2026-09, not built |
+| harness | 186 | `analysis/loc/programs/fd_harness.h` | shared benchmark scaffolding |
+
+### FiDe-C (multicast)
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 58 | `analysis/loc/programs/fide_multicast/c_fide_multicast.cpp` | frozen at the tag paper-2026-09, not built |
+| harness | 186 | `analysis/loc/programs/fd_harness.h` | shared benchmark scaffolding |
+
+### ABD-C
+
+| bucket | lines | path | note |
+|---|---|---|---|
+| protocol | 294 | `analysis/loc/programs/abd/c_abd.h` | the protocol; frozen at the tag, not built |
+| harness | 111 | `analysis/loc/programs/abd/c_abd.cpp` | driver |
+
+### Commpass framework
+
+| category | backend | lines | path | note |
+|---|---|---|---|---|
+| generic | shared | 11 | `include/backends/multicast.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 61 | `include/backends/offload.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 27 | `include/backends/remote_memory.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 22 | `include/backends/xdp_offload.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 29 | `include/commpass/options.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 166 | `include/commpass.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 15 | `include/discovery/bootstrap.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 33 | `include/discovery/round.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 37 | `include/mem/arena_geometry.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 62 | `include/mem/buffer/base_buffer.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 31 | `include/mem/buffer/fixed_buffer.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 36 | `include/mem/buffer/owned_buffer.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 40 | `include/mem/buffer/view_buffer.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 21 | `include/mem/buffer.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 175 | `include/mem/buffered_arena.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 25 | `include/mem/state_memory.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 11 | `include/meta/state.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 124 | `include/runtime/loop.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 56 | `include/system/cluster.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 14 | `include/system/configuration.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 38 | `include/system/cpu/cgroup.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 53 | `include/system/cpu/cpu.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 14 | `include/system/cpu/isolation.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 42 | `include/system/cpu/placement.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 23 | `include/system/cpu/power.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 24 | `include/system/cpu/topology.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 32 | `include/system/index.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 28 | `include/system/kernel.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 46 | `include/system/nic/feature.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 160 | `include/system/nic/network_interface.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 36 | `include/system/nic/queue_interrupt.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 25 | `include/system/nic/rdma_port_rule.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 10 | `include/system/nic/xdp_support.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 44 | `include/system/peer_list.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 47 | `include/system/record.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 8 | `include/system/role.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 112 | `include/system/system.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 11 | `include/utils/constants.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 156 | `include/utils/error.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 29 | `include/utils/fnv.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 84 | `include/utils/intervals.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 98 | `include/utils/logger.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 33 | `include/utils/policy.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 99 | `include/utils/serializable.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 27 | `include/utils/types.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 30 | `include/xdp/attach_mode.h` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 17 | `src/backends/backend.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 68 | `src/backends/xdp_offload.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 412 | `src/commpass.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 106 | `src/discovery/bootstrap.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 295 | `src/discovery/round.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 46 | `src/mem/buffer.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 43 | `src/mem/buffered_arena.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 41 | `src/mem/state_memory.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 424 | `src/runtime/loop.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 86 | `src/system/cluster.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 109 | `src/system/cpu/cgroup.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 69 | `src/system/cpu/cpu.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 78 | `src/system/cpu/placement.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 79 | `src/system/cpu/power.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 155 | `src/system/cpu/topology.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 47 | `src/system/kernel.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 26 | `src/system/nic/feature.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 442 | `src/system/nic/network_interface.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 155 | `src/system/nic/queue_interrupt.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 26 | `src/system/nic/rdma_port_rule.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 104 | `src/system/peer_list.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 135 | `src/system/record.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 65 | `src/system/system.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 15 | `src/utils/logger.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| generic | shared | 156 | `src/xdp/attach_mode.cpp` | the Commpass class, the loop, options, the system configuration, logging, cluster and discovery, roles, core placement and isolation, NIC probing and the queue interrupt, buffers, serialization, state |
+| communication | shared | 187 | `include/backends/backend.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 29 | `include/backends/multicast_by_port.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 12 | `include/backends/payload_limit.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 17 | `include/backends/port_rule.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 52 | `include/backends/registry.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 50 | `include/meta/lambda.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 30 | `include/meta/payload_tag.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 9 | `include/meta/receive_action.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 38 | `include/net/address/address.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 23 | `include/net/address/ip_address.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 19 | `include/net/address/mac_address.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 40 | `include/net/address/rdma_address.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 101 | `include/net/frame.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 22 | `include/net/frame_filter.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 24 | `include/net/header/base-header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 26 | `include/net/header/ethernet_header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 35 | `include/net/header/frame_header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 4 | `include/net/header/frame_wire.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 24 | `include/net/header/gr_header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 24 | `include/net/header/headers.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 109 | `include/net/header/ip_header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 28 | `include/net/header/udp_header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 41 | `include/net/oob_header.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 58 | `include/net/packet.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 29 | `include/net/position.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 132 | `include/net/socket.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 18 | `include/runtime/actions/receive.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 52 | `include/runtime/actions/routine.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 119 | `include/runtime/actions/routine_table.h` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 129 | `src/backends/registry.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 48 | `src/net/address/ip_address.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 29 | `src/net/address/mac_address.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 64 | `src/net/address/rdma_address.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 15 | `src/net/frame.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 21 | `src/net/header/ethernet_header.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 8 | `src/net/header/gr_header.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 32 | `src/net/header/ip_header.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 20 | `src/net/header/udp_header.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | shared | 18 | `src/net/socket.cpp` | frame, packet and socket types, headers, addresses, the frame filter, the Backend interface and registry, the receive routine and the routine table |
+| communication | UDP | 75 | `include/backends/udp/backend.h` | the socket, the multicast group, the queue rule |
+| communication | UDP | 297 | `src/backends/udp/backend.cpp` | the socket, the multicast group, the queue rule |
+| communication | AF_XDP | 66 | `include/backends/afxdp/backend.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 13 | `include/backends/afxdp/frame_limit.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 16 | `include/backends/afxdp/kernel_rule.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 79 | `include/backends/afxdp/queue_set.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 6 | `include/backends/afxdp/rings.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 86 | `include/backends/afxdp/socket.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 68 | `include/backends/afxdp/umem.h` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 239 | `src/backends/afxdp/backend.cpp` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 260 | `src/backends/afxdp/socket.cpp` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 41 | `src/backends/afxdp/umem.cpp` | socket, UMEM, rings, own Ethernet/IP/UDP headers, the steering rule |
+| communication | AF_XDP | 88 | `include/xdp/programs/dispatcher.h` | the eBPF redirect program the socket installs at the driver hook |
+| communication | AF_XDP | 20 | `include/xdp/programs/subprogs/socket_redirect.h` | the eBPF redirect program the socket installs at the driver hook |
+| communication | AF_XDP | 183 | `src/xdp/programs/dispatcher.cpp` | the eBPF redirect program the socket installs at the driver hook |
+| communication | AF_XDP | 27 | `src/xdp/programs/subprogs/socket_redirect.cpp` | the eBPF redirect program the socket installs at the driver hook |
+| communication | RDMA | 107 | `include/backends/rdma/backend.h [the rest]` | two-sided send/receive, multicast, completion polling, file-level code |
+| communication | RDMA | 529 | `src/backends/rdma/backend.cpp [the rest]` | two-sided send/receive, multicast, completion polling, file-level code |
+| communication | RDMA | 49 | `include/backends/rdma/completion_queue.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 149 | `include/backends/rdma/context/base_context.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 31 | `include/backends/rdma/context/uc_context.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 35 | `include/backends/rdma/context/ud_context.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 42 | `include/backends/rdma/ibutils.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 55 | `include/backends/rdma/multicast.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 15 | `include/backends/rdma/multicast_decision.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 10 | `include/backends/rdma/queue_pair/queue_pair.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 57 | `include/backends/rdma/queue_pair/rc_queue_pair.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 22 | `include/backends/rdma/queue_pair/uc_queue_pair.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 23 | `include/backends/rdma/queue_pair/ud_queue_pair.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 23 | `include/backends/rdma/send_fanout.h` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 23 | `src/backends/rdma/completion_queue.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 76 | `src/backends/rdma/context/base_context.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 101 | `src/backends/rdma/context/uc_context.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 69 | `src/backends/rdma/context/ud_context.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 10 | `src/backends/rdma/ibutils.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 171 | `src/backends/rdma/multicast.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 19 | `src/backends/rdma/multicast_decision.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 147 | `src/backends/rdma/queue_pair/rc_queue_pair.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 106 | `src/backends/rdma/queue_pair/uc_queue_pair.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| communication | RDMA | 88 | `src/backends/rdma/queue_pair/ud_queue_pair.cpp` | queue pairs, contexts, completion queues, hardware multicast, the multicast decision |
+| time | shared | 12 | `include/runtime/async/thread.h` | cron, timeout, the policies, the timer handles and the wheel the loop runs |
+| time | shared | 28 | `include/runtime/async/timer_handle.h` | cron, timeout, the policies, the timer handles and the wheel the loop runs |
+| time | shared | 6 | `include/runtime/async/types.h` | cron, timeout, the policies, the timer handles and the wheel the loop runs |
+| time | shared | 13 | `src/runtime/async/thread.cpp` | cron, timeout, the policies, the timer handles and the wheel the loop runs |
+| time | shared | 32 | `src/runtime/async/timer_handle.cpp` | cron, timeout, the policies, the timer handles and the wheel the loop runs |
+| routines | shared | 21 | `include/runtime/actions/ack.h` | built on receive: an extra send, the keyed rounds table |
+| routines | shared | 123 | `include/runtime/actions/quorum.h` | built on receive: an extra send, the keyed rounds table |
+| registers | shared | 32 | `include/backends/one_sided.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 45 | `include/runtime/registers/core.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 30 | `include/runtime/registers/deadline.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 222 | `include/runtime/registers/engine.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 36 | `include/runtime/registers/message.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 119 | `include/runtime/registers/register.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 18 | `include/runtime/registers/tag.h` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 17 | `src/runtime/registers/core.cpp` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | shared | 1000 | `src/runtime/registers/engine.cpp` | the register engine over any backend's messages: reply cache, batches, await; the one-sided plane's interface |
+| registers | RDMA | 25 | `include/backends/rdma/atomic_order.h` | the one-sided plane: READ channel, the slot ring of in-flight atomics, the atomics' ordering |
+| registers | RDMA | 105 | `include/backends/rdma/context/landing_ring.h` | the one-sided plane: READ channel, the slot ring of in-flight atomics, the atomics' ordering |
+| registers | RDMA | 48 | `include/backends/rdma/read_channel.h` | the one-sided plane: READ channel, the slot ring of in-flight atomics, the atomics' ordering |
+| registers | RDMA | 140 | `src/backends/rdma/read_channel.cpp` | the one-sided plane: READ channel, the slot ring of in-flight atomics, the atomics' ordering |
+| registers | RDMA | 43 | `include/backends/rdma/backend.h [one-sided plane methods]` | complete_one_sided_wc 1, complete_passive_read_wc 2, probe_atomic_byte_order 10, check_atomic 2, post_one_sided 11, reap_one_sided_wc 1, finish_one_sided 1, atomic_words 1, read_word 1, write_word 1, cas_word 1, atomic_supported 1, remote_atomic_words 1, post_read_atomic 1, post_cas_atomic 1, post_write_atomic 1, post_read_atomic_self 1, post_cas_atomic_self 1, post_write_atomic_self 1, atomic_scratch 3 |
+| registers | RDMA | 170 | `src/backends/rdma/backend.cpp [one-sided plane methods]` | probe_atomic_byte_order 24, check_atomic 2, reap_one_sided_wc 18, finish_one_sided 3, atomic_supported 3, atomic_words 3, remote_atomic_words 3, read_word 5, write_word 3, cas_word 6, post_read_atomic 8, post_cas_atomic 11, post_write_atomic 9, post_read_atomic_self 7, post_cas_atomic_self 9, post_write_atomic_self 8, atomic_scratch 2, complete_one_sided_wc 24, complete_passive_read_wc 22 |
+| kernel-side | shared | 17 | `include/meta/condition.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 145 | `include/meta/expression.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 57 | `include/meta/update.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 20 | `include/xdp/compiler.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 35 | `include/xdp/gen/code_builder.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 14 | `include/xdp/gen/function.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 23 | `include/xdp/gen/map.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 171 | `include/xdp/gen/snippets.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 7 | `include/xdp/operations.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 27 | `include/xdp/programs/program.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 23 | `include/xdp/programs/subprogram.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 48 | `include/xdp/programs/subprogs/quorum.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 32 | `include/xdp/programs/subprogs/receive.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 42 | `include/xdp/programs/subprogs/timeout.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 22 | `include/xdp/quorum_handle.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 18 | `include/xdp/state_map.h` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 248 | `src/xdp/compiler.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 71 | `src/xdp/gen/code_builder.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 16 | `src/xdp/gen/function.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 17 | `src/xdp/gen/map.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 27 | `src/xdp/operations.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 31 | `src/xdp/programs/program.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 30 | `src/xdp/programs/subprogram.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 124 | `src/xdp/programs/subprogs/quorum.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 72 | `src/xdp/programs/subprogs/receive.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 169 | `src/xdp/programs/subprogs/timeout.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 28 | `src/xdp/quorum_handle.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |
+| kernel-side | shared | 26 | `src/xdp/state_map.cpp` | pure (eBPF) actions and their code generation; the condition/update DSL they compile; the quorum handle |

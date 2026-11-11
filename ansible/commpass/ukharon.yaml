@@ -1,0 +1,170 @@
+---
+# Run examples/fd (the operational failure detector) across every node in the
+# inventory. The default flags are the `ukharon` row of the table in
+# docs/internal/examples.md: the send-based ring with the polled freeze rule.
+#
+# Unlike vr.yaml there is no client/replica split: every node runs the same
+# binary, ringed in sorted-inventory order, exchanging heartbeats with its
+# neighbours. The play goes through the commpass_run role
+# (ansible/roles/commpass_run). It launches the FDs in the background and lets
+# them run for `duration` seconds. It optionally kills one node midway
+# (`kill_node`, `kill_after`) so a failure is observable, then reaps everyone.
+# With results_file it writes one result file
+# (docs/internal/reference/results.md): every node's output, the FD-* records
+# parsed, the CPU and clock probes.
+#
+# Variables:
+# - fd_flags: the detector variant of examples/fd, a row of the table in
+#   docs/internal/examples.md (default: the `ukharon` row). Pass it as a JSON
+#   extra var, since the value has spaces.
+# - backend: udp|afxdp|rdma|auto (default udp).
+# - hb_ms: heartbeat send interval, ms; fractional ok (default 100).
+# - check_ms: freeze-check interval / timeout, ms; fractional ok (default
+#   250). For the polled variant it must exceed hb_ms, or an alive predecessor
+#   is false-suspected.
+# - duration: seconds to let the FD run before reaping (default 10).
+# - node_count: ring size: 0 = every inventory host, n = the first n sorted.
+# - kill_node: sorted-inventory index (0-based) of a node to die mid-run
+#   (empty = no induced failure, a steady-state run). The victim SIGKILLs
+#   itself (the die_after CLI arg) and logs the exact planned death time
+#   (FD-DEATH-PLANNED). That is precise on its own clock, with no external
+#   pkill in the measurement.
+# - kill_after: seconds after launch the victim self-kills (default 3).
+# - results_file: controller path of the run's result file (empty = none).
+# - pin_core: taskset -c <core> for every FD process (empty = none).
+
+- hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    # examples/fd and its variant flags: the default is the `ukharon` row of the table in
+    # docs/internal/examples.md. Pass another row as a JSON extra var, for example
+    # -e '{"fd_flags": "--topology ring --plane send --detect deadline"}' (the `ukharon_st` row).
+    fd_example: fd
+    fd_flags: "--topology ring --plane send --detect freeze --sender threads"
+    backend: udp
+    udp_multicast_group: ""   # e.g. 239.255.13.254: the multicast group of the UDP backend
+    hb_ms: 100
+    check_ms: 250
+    duration: 10
+    kill_node: ""
+    kill_after: 3
+    results_file: ""
+    pin_core: ""
+    # commpass IsolationLevel for the FD processes: "" / none | balanced |
+    # high (a dedicated isolated core per thread, the uKharon-style
+    # scheduling discipline). Passed via the FD_ISOLATION env var.
+    isolation: ""
+    fd_cores: ""   # e.g. 1,2-3: FD_CORES, the cores of the instance (empty: the choice by topology)
+    fd_queues: ""  # e.g. 0: FD_QUEUES, the NIC RX queue steered to the process (empty: the backend's default)
+    fd_power: ""   # auto|high|balanced|low: FD_POWER
+    # The ring of this run: 0 (the default) rings every inventory host, n > 0
+    # the first n in sorted order. That is the same slice dsm.yaml takes, so a
+    # cell of the scenario matrix is the same scenario on a 4-node and a 9-node
+    # tier.
+    node_count: 0
+    ring_nodes: >-
+      {{ (groups['all'] | community.general.version_sort)[:(node_count | int)]
+         if (node_count | int) > 0 else (groups['all'] | community.general.version_sort) }}
+    # This host's command line. The victim gets die_after = kill_after seconds
+    # (measured from ITS post-init), everyone else 0 (= run forever); the victim
+    # logs FD-DEATH-PLANNED with the exact scheduled time, collected with the rest.
+    fd_cmd: >-
+      ./build/{{ build_preset }}/examples/{{ fd_example }} {{ fd_flags }}
+      {{ iface_lookup.stdout | trim }}
+      {{ backend }} {{ hb_ms }} {{ check_ms }}
+      {{ (kill_after | int) * 1000 if inventory_hostname == kill_target else 0 }}
+      {% for h in ring_nodes %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+    # The commpass_run role's inputs (ansible/roles/commpass_run/README.md).
+    run_play: ukharon.yaml
+    run_name: "{{ fd_example }}"
+    run_hosts: "{{ ring_nodes }}"
+    run_reap_scope: all   # a detector left on a host outside this run's ring must die too
+    run_probes: true
+    run_pin_core: "{{ pin_core }}"
+    run_env: "FD_ISOLATION={{ isolation }} FD_POWER={{ fd_power }} FD_CORES={{ fd_cores }} FD_QUEUES={{ fd_queues }}{{ (' COMMPASS_UDP_MULTICAST_GROUP=' ~ udp_multicast_group) if udp_multicast_group else '' }}"
+    # The observation window: the run, plus the victim's time to die.
+    run_wait_s: "{{ (duration | int) + ((kill_after | int) if (kill_target | length > 0) else 0) }}"
+    run_variables:
+      backend: "{{ backend }}"
+      udp_multicast_group: "{{ udp_multicast_group }}"
+      fd_example: "{{ fd_example }}"
+      fd_flags: "{{ fd_flags }}"
+      hb_ms: "{{ hb_ms }}"
+      check_ms: "{{ check_ms }}"
+      duration: "{{ duration }}"
+      node_count: "{{ node_count }}"
+      kill_node: "{{ kill_node }}"
+      kill_after: "{{ kill_after }}"
+      isolation: "{{ isolation }}"
+      fd_power: "{{ fd_power }}"
+      fd_cores: "{{ fd_cores }}"
+      fd_queues: "{{ fd_queues }}"
+      pin_core: "{{ pin_core }}"
+  tasks:
+    # The victim is resolved BEFORE launch: self-kill is a per-host CLI arg.
+    - name: Compute the kill-target host (if any)
+      run_once: true
+      set_fact:
+        kill_target: "{{ (ring_nodes[kill_node | int]) if (kill_node | string | length > 0) else '' }}"
+
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in ring_nodes
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Name this host's detector command line (every ring node in the background)
+      when: inventory_hostname in ring_nodes
+      set_fact:
+        run_background_cmds: ["{{ fd_cmd }}"]
+
+    - name: Launch the FD on every ring node (background)
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Let the FDs reach their discovery phase
+      run_once: true
+      pause:
+        seconds: 3
+
+    # The role lets the run play out (run_wait_s: the self-kill, the observation
+    # window) and snapshots the CPU counters while the FDs still run. It reads
+    # every log before the reap. The reap pkills node by node, so a node killed
+    # a beat after its predecessor legitimately detects the death of that
+    # predecessor. Reading first keeps these teardown artifacts out of the
+    # record.
+    - name: Let the run play out and collect every node's log
+      include_role:
+        name: commpass_run
+        tasks_from: collect
+
+    # Enforced: the detector reached its FD-CONFIG line (init succeeded) and
+    # did not abort. Without this a node refused at init, or one that died,
+    # leaves the cell green with an empty log.
+    - name: Assert every ring node started and did not abort
+      when: inventory_hostname in ring_nodes
+      vars:
+        fd_log: "{{ run_output.stdout }}"
+      assert:
+        that:
+          - "'FD-CONFIG' in fd_log"
+          - "'what()' not in fd_log"
+        fail_msg: >-
+          {{ inventory_hostname }}: the detector did not start or aborted. Its
+          last lines: [{{ (fd_log.split('\n') | reject('equalto', '') | list)[-3:] | join(' / ') }}].
+
+    - name: Reap any remaining FD processes
+      include_role:
+        name: commpass_run
+        tasks_from: reap
+
+    - name: Write the result file
+      include_role:
+        name: commpass_run
+        tasks_from: write

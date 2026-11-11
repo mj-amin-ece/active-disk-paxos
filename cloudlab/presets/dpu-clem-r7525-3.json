@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "dpu-clem-r7525-3",
+  "description": "3-node CloudLab Clemson r7525. Clemson has 15 of these nodes and they are often all taken, so watch availability. AMD EPYC 7542 (128 threads), 512 GB DRAM and two NICs at 25/100 GbE: a Mellanox ConnectX-5 and a Mellanox BlueField-2 (ConnectX-6 Dx). It is the BlueField option within reach for the DPU-resident commpass direction of the position paper (Topic 9, section M.C).",
+  "cluster_hint": "clemson.cloudlab.us",
+  "use_for": "position-paper experiments: a DPU-resident commpass, the CPU cost on the host against the DPU, the Ukharon failure detector in the NIC",
+  "params": {
+    "node_count": 3,
+    "hardware": "r7525",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 100000000,
+    "experiment_subnet_octet": 6,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

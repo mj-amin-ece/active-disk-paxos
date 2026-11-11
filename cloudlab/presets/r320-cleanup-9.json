@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "r320-cleanup-9",
+  "description": "9-node APT r320 (apt.emulab.net), Mellanox ConnectX-3 (`mlx4_0`) on FDR InfiniBand: the native InfiniBand hardware tier of the scenario matrix. It is `r320-cleanup-8` with one more node. It covers RDMA on the older stack and the one-sided register plane where the paper measured it (IPoIB on port 1, through `just rdma`). It also covers multicast on the Ethernet port and the f=3 replication layout. The mlx4 driver has no AF_XDP zero-copy and no ntuple steering: AF_XDP runs in copy mode with a socket on every RX queue. `just tune <preset> tuned` leaves one RX queue.",
+  "cluster_hint": "apt.emulab.net",
+  "use_for": "hardware tier of the scenario matrix (native InfiniBand): the RDMA cells, f=3 replication",
+  "params": {
+    "node_count": 9,
+    "hardware": "r320",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 0,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,22 @@
+# The Python of the tooling (analysis/, cloudlab/, tools/) under one formatter and one linter, at the width of the
+# C++. E501 (a line over 120) is off: the formatter wraps the code at that width and leaves a comment or a string
+# over it as it is.
+line-length = 120
+target-version = "py312"
+extend-exclude = ["analysis/loc/programs", "analysis/readability/fixtures", "build", "external"]
+
+[lint]
+# The style and the errors: pycodestyle (E, W), pyflakes (F), the import order (I), names (N).
+# The idiom: the current syntax (UP), comprehensions (C4), simpler forms (SIM), needless code (PIE), returns (RET).
+# The likely bugs: bugbear (B), ruff's own rules (RUF), the errors and warnings of pylint (PLE, PLW).
+select = ["E", "W", "F", "I", "UP", "B", "N", "C4", "SIM", "PIE", "RET", "RUF", "PLE", "PLW"]
+# RUF001 to RUF003 flag a character that resembles an ASCII one. The en dash and the multiplication sign they find are
+# meant: the prose check matches the first, and a result table prints the second.
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[lint.per-file-ignores]
+# The stubs mirror geni-lib's own names (defineParameter, legalValues): not the project's to rename.
+"cloudlab/typings/**" = ["N802", "N803", "N815", "N816"]
+
+[format]
+quote-style = "double"

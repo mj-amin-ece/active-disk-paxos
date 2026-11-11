@@ -1,0 +1,550 @@
+---
+# Run examples/abd_ycsb or examples/abd_classic across the inventory: SWARM-style
+# YCSB workloads over a small replica set, in the SWARM process split.
+# `servers` member processes, one per server host, serve a replica set of
+# `registers` registers. Every remaining host runs `client_procs` client
+# processes that only issue operations. The campaign shape is servers=3,
+# client_procs=4 over 7 nodes: 3 members + 16 clients, 19 processes.
+#
+# The split is explicit, not positional. Both binaries take a `<port>` and
+# accept `name=ip:port` peer entries, so several processes share a host and
+# are told apart by the (ip, port) tuple. What makes one a load generator
+# differs per binary, and the play drives both.
+#
+# For abd_ycsb, `<role>` is the library membership role. A `member` hosts a
+# replica of every register, serves and votes. A `client` is
+# system::Role::CLIENT: it hosts nothing, issues operations and is counted in
+# no quorum, so 3 members + 16 clients still run a quorum of 2. The play
+# passes `<clients> = 0` (a hard 0 below, not a variable). That positional is
+# only the member-side fallback: "the first N peer-list entries also generate
+# load". A role-explicit deployment must not use it, or a member would load
+# itself and print a 17th result line.
+#
+# For abd_classic there is no library role at all (that plane never builds a
+# register engine). The replica set is the first `<servers>` peer-list entries
+# in list order, and every entry behind them is a client process. The peer
+# list below is built servers-first so that list order and intent coincide.
+#
+# The peer list is built once (run_once) and handed byte-identical to every
+# process. It has 3 + 16 entries, `s1..sN` for the members and `c01..cNN` for
+# the client processes, each with an explicit `:port`. Names are synthetic,
+# not hostnames, because a client host carries four processes that need four
+# distinct names. The name is what a process calls itself, hence the stem of
+# its latency dump (`{{ dump_dir }}/<name>.csv`), so the 16 dumps land on the
+# controller flat and unique. The record below maps s1/c01... back to hosts.
+# Every entry carries its port, even though a portless entry would resolve to
+# the library's DEFAULT_PORT. The members' own `<port>` argument has to name
+# the same number, and taking it from `port_base` keeps one source for it
+# instead of duplicating a library constant in this file.
+#
+# Ports: each member binds `port_base`; the k-th process on a client host
+# binds `port_base + k` (k = 0..client_procs-1). Server hosts and client
+# hosts are disjoint slices of the run's node list, so the two ranges never
+# meet on one machine.
+#
+# Every process is launched in the background by the commpass_run role
+# (ansible/roles/commpass_run), into its own log file
+# (<run_log_dir>/<binary>-<i>.log). A host has one log per process: the
+# member's, or the client processes' in slot order. The play then waits for
+# output, not for exit. That distinction is the whole orchestration.
+#
+# No process in this benchmark ever exits on its own. A client prints its
+# DSM-RESULT line, writes its dump, and then drops into Commpass::run() to
+# keep serving the action chain. That is deliberate: leaving early would hand
+# the other clients on its host back its share of the CPU in the middle of
+# their measurement. So "the process finished" is not the completion signal
+# and never becomes true: waiting on it (an `async_status` poll, a blocking
+# `shell`) can only ever time out. The completion signal is the result on
+# disk: the dump file plus the DSM-RESULT line in the log. The reap at the end
+# of this play is what terminates the processes.
+# `timeout {{ run_timeout }}` wraps each launch as the backstop for a process
+# that hangs before producing either (a peer down blocks Commpass::init
+# forever). Nothing here keys on an exit code.
+#
+# One wait task per host counts its own slots' completed results and retries
+# until they are all in. The retry budget is thus spent once per host, not
+# once per process. A second, retry-free task then reads each slot's line out of
+# its log, so every process keeps a stdout of its own. Launching in the
+# background is also what keeps a host's four client processes concurrent:
+# four clients taking turns is not a four-client workload.
+#
+# One script starts all the processes of a host, instead of one ansible task
+# each. The launch step of the commpass_run role iterates the host's command
+# lines inside one shell task. The reason is the launch window. Discovery
+# shares the process's port with the data plane. A process started a second
+# after the others converges while the earlier ones are still waiting. It
+# then finishes its 2 s settle and opens fire on the members, whose discovery
+# sockets are still bound to that same port. The hellos those members wait
+# for are lost in the flood (visible as `netstat -su` receive-buffer errors).
+# The library survives that: both bootstrap loops re-send their initial to
+# every peer that has not answered (constants::BOOTSTRAP_RETRANSMIT), so a
+# lost datagram costs a tick and not the run. The tight window is kept all
+# the same because it is cheaper. Ten milliseconds apart, one round trip per
+# host with the hosts in parallel, puts every process inside one discovery
+# window, and the 2 s settle covers the rest. That means less bootstrap
+# traffic, less skew and a faster cell, for one Jinja loop in the role.
+#
+# Success is one DSM-RESULT line per client process (16 in the campaign
+# shape). A mis-sized config (onesided off RDMA, payload over the plane's cap)
+# aborts or errors instead and prints no result line. That criterion is
+# enforced twice: per process right after the collection, and once more on
+# the assembled map. The map's size must equal the number of client processes
+# and no entry may be empty. That catches a host that vanished from the play
+# rather than a process that failed. The play runs with any_errors_fatal, so a
+# single missing line aborts the play for every host, before the write step of
+# the run_once role. Neither a partial nor an all-empty result file can be
+# written. Gating the assert alone would not be enough: the member hosts never
+# fail it and would carry the run_once write on their own.
+#
+# The fetches and the reap sit in the block's `always`, so they run on the
+# failure path too. The reap must: these processes serve forever, and a red
+# recap that left 19 of them on the wire would poison the next run. The
+# fetches do because a failed cell's partial dumps and its member logs are
+# evidence. What a failed cell must not do is write a summary record, and that
+# stays inside the block, behind the asserts. Results are secured (waited for,
+# read, asserted) before anything is fetched, and the members die last of all.
+#
+# What this play fetches, unlike dsm.yaml: each client process writes every
+# operation's kind and latency to `{{ dump_dir }}/<name>.csv` on its own disk.
+# That is the raw distribution a latency-CDF figure needs, and this play pulls
+# those files to the controller's `{{ results_dir }}`. It also pulls each
+# member's log into `{{ results_dir }}/member-logs/<host>.log`. A cell that
+# failed because a member never came up is then diagnosable from the
+# controller, not by ssh into a machine the next cell has recycled. The result
+# file (`{{ results_file }}`) is the role's
+# (docs/internal/reference/results.md): every process's output, the DSM-RESULT
+# records parsed, the variables, the commit.
+#
+# AF_XDP is not a multi-process backend. The XSK socket owns the interface
+# queue, so Commpass::init refuses a peer list with two entries on one IP
+# ("AF_XDP supports one process per host"). Asserted below: backend=afxdp
+# needs client_procs=1. UDP and RDMA are the multi-process backends. On mlx4
+# (the r320s) afxdp also needs the single-RX-queue fallback,
+# `ethtool -L <if> rx 1 tx 1`, applied by `just tune <preset>`. With the
+# default 16 RX queues, RSS steers most flows to queues the XSK socket is not
+# bound to, and discovery never completes.
+#
+# Variables:
+# - binary: abd_ycsb|abd_classic.
+# - backend: udp|afxdp|rdma|auto.
+# - ycsb_mode: auto|message|onesided (abd_ycsb only).
+# - get_pct: 0-100, the YCSB get share (50 = workload A, 95 = B).
+# - registers: size of the key set (abd_ycsb only; abd_classic has exactly one).
+# - dist: zipf|uniform; zipf is YCSB's theta = 0.99 (abd_ycsb only).
+# - ops: operations per client process.
+# - warmup: unrecorded operations each client process runs before its measured
+#   ops, in both binaries. They are excluded from the dump and from every
+#   summary field by design, so nothing below waits on or asserts about them.
+#   Default 0.
+# - payload: 2|16|64|128|256|504 bytes; onesided requires 2 (abd_ycsb only;
+#   abd_classic's value is a uint16_t).
+# - servers: member hosts, one member process each.
+# - client_procs: client processes per remaining host.
+# - port_base: the members' port and the base of each client host's port range.
+# - dump_dir: node-local directory for the per-op latency dumps.
+# - results_dir: controller directory the dumps and the member logs are
+#   fetched into; empty = don't fetch.
+# - use_ipoib: true on r320 to put the run on the IPoIB plane (ibp8s0 at the
+#   experiment's own subnet, brought up by `just rdma`).
+# - run_timeout: seconds a client process is allowed to run before the reap;
+#   must exceed the load.
+# - results_file: controller path of the run's result file; empty = none.
+# - node_count: below.
+#
+# The node_count variable slices the cluster: 0 (the default) uses every
+# inventory host, and n > 0 uses only the first n hosts of the sorted
+# inventory. The slice is what the peer list is built from. Its first
+# `servers` hosts are the members and therefore the quorum (servers/2 + 1),
+# client processes being quorum-neutral. Every host behind them is a client
+# machine. So the campaign's 3 + 4 topology is node_count=7, servers=3,
+# client_procs=4. `servers` must fit in node_count with at least one host to
+# spare, which is asserted below.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  # A failed assert must stop the play, not just the host that failed. Without
+  # this, the DSM-RESULT assert below only removes the client hosts from the
+  # play. The member hosts never run it, survive, and carry the run_once
+  # result-map and save tasks on their own. They would write a record whose
+  # per-process result lists are empty, the silent bad data the assert exists
+  # to prevent. It also makes an unreachable or mis-provisioned host stop the
+  # run instead of quietly shrinking the replica set under the quorum.
+  #
+  # The cost is bounded by the block below. A failure inside it still runs the
+  # `always` section, so the fetch and the reap happen on the failure path too
+  # and no run leaves 19 serving processes behind. What a fatal error does skip
+  # is the record, deliberately. Only a failure before the block can leave
+  # processes running (an unreachable host, a failed interface probe). The
+  # opening pkill of the next run (the role's launch step, on every host)
+  # clears those.
+  any_errors_fatal: true
+  vars:
+    binary: abd_ycsb
+    backend: udp
+    ycsb_mode: auto
+    get_pct: 95
+    registers: 64
+    dist: zipf
+    ops: 10000
+    warmup: 0
+    payload: 2
+    servers: 3
+    client_procs: 4
+    port_base: 13300
+    dump_dir: /tmp/abd-ycsb
+    results_dir: ""
+    use_ipoib: false
+    results_file: ""
+    run_timeout: 320
+    ipoib_iface: "ibp8s0"
+    # The subnet of the IPoIB plane is this experiment's own, because the InfiniBand fabric of the apt cluster
+    # is shared. Two experiments addressing 10.10.99.x collide: a ping is answered by a stranger and no datagram
+    # reaches the peer. The subnet is derived from the inventory's name, or is `ipoib_plane_subnet` from the
+    # inventory's vars when set. rdma.yaml and dsm.yaml hold the same expression.
+    ipoib_experiment: "{{ inventory_file | default('default') | basename | regex_replace('\\.ya?ml$', '') }}"
+    ipoib_digest: "{{ ipoib_experiment | hash('sha1') }}"
+    ipoib_subnet: "{{ ipoib_plane_subnet | default('10.' ~ (64 + (ipoib_digest[:4] | int(base=16)) % 64) ~ '.' ~ ((ipoib_digest[4:8] | int(base=16)) % 256)) }}"
+    node_count: 0
+    # The node set of this run. Everything downstream (the peer list, the
+    # split, the quorum) derives from it, so slicing here slices the cluster.
+    ycsb_nodes: >-
+      {{ (groups['all'] | community.general.version_sort)[:(node_count | int)]
+         if (node_count | int) > 0 else (groups['all'] | community.general.version_sort) }}
+    # The two halves of the split. Disjoint by construction (adjacent slices of
+    # one list), which is what lets the members and the client processes share
+    # one port range without ever colliding on a machine.
+    server_hosts: "{{ ycsb_nodes[:(servers | int)] }}"
+    client_hosts: "{{ ycsb_nodes[(servers | int):] }}"
+    # One entry per client process: {name, host, port}, host-major then port
+    # (c01..c04 on the first client host, c05..c08 on the second, ...). Built
+    # as JSON because a Jinja loop cannot append to a list. Every object is
+    # emitted with a trailing comma and the last one is trimmed off, which is
+    # also why the empty case (no client hosts) still parses, as [].
+    client_slot_items: >-
+      {% for h in client_hosts %}{% set hi = loop.index0 %}{% for k in range(client_procs | int) %}{"name": "c{{ '%02d' % ((hi * (client_procs | int)) + k + 1) }}", "host": "{{ h }}", "port": {{ (port_base | int) + k }}},{% endfor %}{% endfor %}
+    # `default('', true)` is not decoration. With no client hosts the loop above
+    # renders to nothing, which ansible hands back as None rather than "", and
+    # "[None]" is not JSON. This way the empty topology still yields [], so the
+    # assert below is what reports it, with a sentence instead of a filter
+    # traceback.
+    client_slots: >-
+      {{ ('[' ~ (client_slot_items | default('', true) | trim | regex_replace(',$', '')) ~ ']') | from_json }}
+    # This host's share of them. The launch loop, the dump clear and the fetch
+    # all iterate it, and it is empty on a member host.
+    my_slots: "{{ client_slots | selectattr('host', 'equalto', inventory_hostname) | list }}"
+    binary_path: "./build/{{ build_preset }}/examples/{{ binary }}"
+    # abd_ycsb takes <mode> <role> between <backend> and <port>; abd_classic
+    # takes neither (its replica set is the peer-list prefix, not a role).
+    member_head: "{{ (ycsb_mode ~ ' member') if binary == 'abd_ycsb' else '' }}"
+    client_head: "{{ (ycsb_mode ~ ' client') if binary == 'abd_ycsb' else '' }}"
+    # Everything both binaries take after <port> and before the peer list:
+    #   `abd_ycsb    <get_pct> <registers> <dist> <clients> <ops> <warmup> <payload> <dump_dir>`
+    #   `abd_classic <servers> <get_pct> <ops> <warmup> <dump_dir>`
+    # The `0` is abd_ycsb's <clients> (see the header). Roles place the load
+    # here, and a non-zero value would add a load-generating member. The
+    # `<warmup>` argument sits immediately after <ops> in both binaries, a
+    # pinned position the campaign driver builds against.
+    tail_args: >-
+      {{ (get_pct ~ ' ' ~ registers ~ ' ' ~ dist ~ ' 0 ' ~ ops ~ ' ' ~ warmup ~ ' ' ~ payload ~ ' ' ~ dump_dir)
+         if binary == 'abd_ycsb'
+         else (servers ~ ' ' ~ get_pct ~ ' ' ~ ops ~ ' ' ~ warmup ~ ' ' ~ dump_dir) }}
+    # The member's command line, and the head of a client process's (its port,
+    # the tail and the peers follow): the client ones carry `timeout
+    # run_timeout` as the backstop the header describes.
+    member_cmd: "{{ binary_path }} {{ run_iface }} {{ backend }} {{ member_head }} {{ port_base }} {{ tail_args }} {{ peer_args }}"
+    client_cmd_head: "timeout {{ run_timeout }} {{ binary_path }} {{ run_iface }} {{ backend }} {{ client_head }}"
+    # The commpass_run role's inputs (ansible/roles/commpass_run/README.md); run_timeout is the role's too.
+    run_play: abd_ycsb.yaml
+    run_name: "{{ binary }}"
+    run_hosts: "{{ ycsb_nodes }}"
+    run_reap_scope: all   # a stray process outside this run's slice must die too (the header)
+    run_variables:
+      binary: "{{ binary }}"
+      backend: "{{ backend }}"
+      ycsb_mode: "{{ ycsb_mode }}"
+      get_pct: "{{ get_pct }}"
+      registers: "{{ registers }}"
+      dist: "{{ dist }}"
+      servers: "{{ servers }}"
+      client_procs: "{{ client_procs }}"
+      port_base: "{{ port_base }}"
+      ops: "{{ ops }}"
+      warmup: "{{ warmup }}"
+      payload: "{{ payload }}"
+      use_ipoib: "{{ use_ipoib }}"
+      node_count: "{{ node_count }}"
+  tasks:
+    - name: Assert the run's cluster can seat the split
+      run_once: true
+      assert:
+        that:
+          # Digits only, checked before any `| int`. A non-numeric count (a typo,
+          # an unexpanded just variable) would otherwise coerce to 0 and
+          # silently run a different topology. That is a wrong cluster that
+          # still produces a green recap and a plausible-looking record.
+          - node_count | string is match('^[0-9]+$')
+          - servers | string is match('^[0-9]+$')
+          - client_procs | string is match('^[0-9]+$')
+          - port_base | string is match('^[0-9]+$')
+          - binary in ['abd_ycsb', 'abd_classic']
+          - (node_count | int) <= (groups['all'] | length)
+          - (servers | int) >= 1
+          # The load lives in separate processes, so what must be >= 1 is the
+          # number of processes each client host runs. The <clients> argument
+          # of abd_ycsb is a hard 0 here (the roles place the load).
+          - (client_procs | int) >= 1
+          - (ycsb_nodes | length) > (servers | int)
+          - ((port_base | int) + (client_procs | int) - 1) <= 65535
+          # AF_XDP's socket owns the interface queue, so Commpass::init refuses
+          # a co-hosted peer list outright. Say so here, where the topology is
+          # in view, instead of letting 16 processes abort one by one.
+          - backend != 'afxdp' or (client_procs | int) == 1
+          # Every process is a cluster member and gets a wid, clients included
+          # (they mint tags too). Two caps sit on that number and the tighter
+          # one wins. The library's `registers::MAX_REPLICAS` is 64, but the ABD
+          # examples pack the wid into 5 bits of the 8-byte `CasWord`
+          # (`WID_BITS`, examples/protocols/abd_shared.h), which caps a
+          # one-sided cluster at 32. Asserted for both binaries and every
+          # backend, because the count is a topology property. A run that is
+          # legal at `message` would abort undiagnosed the moment the same
+          # topology is pointed at `onesided`. Each process would throw
+          # "ABD one-sided: clusters cap at 32 members (5-bit wid)" out of its
+          # own constructor, 32+ times, after the play has launched everything.
+          - ((servers | int) + ((client_hosts | length) * (client_procs | int))) <= 32
+        fail_msg: >-
+          need {{ servers }} member hosts plus at least one client host within
+          a cluster of {{ ycsb_nodes | length }} (node_count={{ node_count }},
+          inventory has {{ groups['all'] | length }}), client_procs
+          ({{ client_procs }}) >= 1 with port_base ({{ port_base }}) leaving
+          room for them under 65535, binary ({{ binary }}) one of
+          abd_ycsb|abd_classic, and backend ({{ backend }}) not afxdp unless
+          client_procs is 1 -- AF_XDP is one process per host. Total processes
+          must also be <= 32 (the ABD CasWord's 5-bit wid): this topology wants
+          {{ (servers | int) + ((client_hosts | length) * (client_procs | int)) }}
+          = {{ servers }} members + {{ client_hosts | length }} client hosts x
+          {{ client_procs }} procs
+
+    # The launch step of the role kills the stale processes of a previous run
+    # (run_reap_scope: all). That is every host of the play, not only
+    # ycsb_nodes: a host outside this run's slice may still carry a process
+    # from an earlier run with a larger node_count. A stray replica answering
+    # on the wire is exactly what must be cleared. The kill names every example
+    # binary, so an abd_ycsb run clears a leftover abd_classic and the reverse.
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in ycsb_nodes
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    # The IPoIB address scheme (<ipoib_subnet>.<last octet of cluster_ip>) is the one
+    # rdma.yaml assigns; `just rdma <preset>` must have run first.
+    - name: Select this node's run interface and run IP (IPoIB plane or cluster LAN)
+      when: inventory_hostname in ycsb_nodes
+      set_fact:
+        run_iface: "{{ ipoib_iface if (use_ipoib | bool) else (iface_lookup.stdout | trim) }}"
+        run_ip: "{{ (ipoib_subnet ~ '.' ~ cluster_ip.split('.')[-1]) if (use_ipoib | bool) else cluster_ip }}"
+
+    # Without this guard a missing IPoIB address is silent. The binaries would
+    # bind an address nobody can reach, and every process would sit in
+    # discovery until run_timeout. The recap would still be green (nothing here
+    # keys on the exit code). Fail fast instead, naming the node and the fix.
+    - name: Sanity-check {{ ipoib_iface }} bears the expected IPoIB address
+      when: use_ipoib | bool and inventory_hostname in ycsb_nodes
+      shell: |
+        ip -br addr show {{ ipoib_iface }} | grep -q "{{ run_ip }}/24"
+      register: ipoib_ready
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the IPoIB plane is up
+      when: use_ipoib | bool and inventory_hostname in ycsb_nodes
+      assert:
+        that: ipoib_ready.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ipoib_iface }} does not bear
+          {{ run_ip }}/24 -- run `just rdma <preset>` first to bring the
+          IPoIB plane up
+
+    # run_once + set_fact: ansible copies the resulting fact to every host in
+    # the play, so all of them expand the same string. That is the point: a
+    # process whose peer list disagreed with its peers' would be discovered by
+    # nobody. The task reads run_ip through hostvars, so it does not matter
+    # which host runs it. It must not carry a ycsb_nodes gate: run_once
+    # evaluates the condition on the delegate alone, so a delegate outside the
+    # slice would skip the task for everyone.
+    - name: Build the peer list (members first, then one entry per client process)
+      run_once: true
+      set_fact:
+        peer_args: >-
+          {% for h in server_hosts %}s{{ loop.index }}={{ hostvars[h].run_ip }}:{{ port_base }} {% endfor %}{% for c in client_slots %}{{ c.name }}={{ hostvars[c.host].run_ip }}:{{ c.port }} {% endfor %}
+
+    # The binaries create the directory themselves, but `client_procs` of them
+    # finish within milliseconds of each other and would race to do it. Create
+    # it once, up front: an existing directory is a no-op for
+    # std::filesystem::create_directories, so the race window closes.
+    - name: Ensure the dump directory exists
+      when: inventory_hostname in client_hosts
+      file:
+        path: "{{ dump_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Clear this host's stale latency dumps
+      when: inventory_hostname in client_hosts
+      shell: "rm -f {{ dump_dir }}/{{ item.name }}.csv; true"
+      loop: "{{ my_slots }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+
+    # A member host runs one member process; a client host runs one process
+    # per slot, in slot order (the role's log i is my_slots[i]'s). A client host
+    # waits for as many DSM-RESULT lines as it has processes.
+    - name: Name this host's processes (a member in the background; a client host waits for one DSM-RESULT per process)
+      when: inventory_hostname in ycsb_nodes
+      set_fact:
+        run_background_cmds: "{{ [member_cmd] if inventory_hostname in server_hosts else [] }}"
+        run_wait_for: "{{ {'prefix': 'DSM-RESULT', 'count': my_slots | length} if inventory_hostname in client_hosts else {} }}"
+
+    - name: Name this host's client processes (one per port, in slot order, in the background)
+      when: inventory_hostname in client_hosts
+      set_fact:
+        run_background_cmds: "{{ run_background_cmds + [client_cmd_head ~ ' ' ~ item.port ~ ' ' ~ tail_args ~ ' ' ~ peer_args] }}"
+      loop: "{{ my_slots }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Launch the member and client processes in the background
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Collect the client results, then fetch and reap whatever happened
+      block:
+        # The role polls this host's logs until every client process printed
+        # its DSM-RESULT line (bounded by run_timeout), then reads every log.
+        - name: Wait for this host's client results (one DSM-RESULT per process) and collect every log
+          include_role:
+            name: commpass_run
+            tasks_from: collect
+
+        # The dump is written right after the line: give it a moment to land
+        # before the fetch (immediate when it is already there).
+        - name: Wait for this host's latency dumps to land
+          when: inventory_hostname in client_hosts
+          shell: |
+            landed=0
+            for n in {{ my_slots | map(attribute='name') | join(' ') }}; do
+                [ -f {{ dump_dir }}/$n.csv ] && landed=$((landed + 1))
+            done
+            echo $landed
+          register: dump_wait
+          until: (dump_wait.stdout | default('0') | trim | int) >= (my_slots | length)
+          retries: 12
+          delay: 5
+          changed_when: false
+          failed_when: false
+
+        - name: Read each client process's result line (its own log)
+          when: inventory_hostname in client_hosts
+          shell: "grep -h '^DSM-RESULT' {{ item.1 }} 2>/dev/null || true"
+          loop: "{{ my_slots | zip(run_logs | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+          register: client_out
+          changed_when: false
+
+        - name: Show each client process's DSM-RESULT line
+          when: inventory_hostname in client_hosts
+          debug:
+            msg: "{{ item.0.name }}: {{ item.1.stdout_lines | default([]) | select('match', '^DSM-RESULT') | list }}"
+          loop: "{{ my_slots | zip(client_out.results | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+
+        # The header's success criterion, enforced per process. Nothing exits
+        # on its own, so the line in the process's own log is the only evidence
+        # its load ran. With any_errors_fatal one failure aborts every host, the
+        # member hosts included, before the role's write step.
+        - name: Assert every client process printed a DSM-RESULT line
+          when: inventory_hostname in client_hosts
+          assert:
+            that: (item.1.stdout_lines | default([]) | select('match', '^DSM-RESULT') | list | length) > 0
+            fail_msg: >-
+              {{ inventory_hostname }}/{{ item.0.name }} (port {{ item.0.port }}):
+              no DSM-RESULT line -- the load aborted or never finished (a stall
+              to run_timeout looks the same). Read {{ item.1.item.1 }} on that
+              host for the process's own stdout/stderr, and the members'
+              {{ run_log_dir }}/{{ binary }}-0.log (a replica that never came up
+              takes the quorum with it); confirm ycsb_mode=onesided only on an
+              RDMA backend with atomics and payload=2, that backend=afxdp is not
+              asked to co-host, and re-read the IPoIB prerequisites in this
+              play's header.
+          loop: "{{ my_slots | zip(client_out.results | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+
+        - name: Collect this host's results by process name
+          when: inventory_hostname in client_hosts
+          set_fact:
+            ycsb_host_results: >-
+              {{ ycsb_host_results | default({})
+                 | combine({item.0.name: (item.1.stdout_lines | default([]) | select('match', '^DSM-RESULT') | list)}) }}
+          loop: "{{ my_slots | zip(client_out.results | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+
+        - name: Build the result map
+          run_once: true
+          set_fact:
+            ycsb_result_map: "{{ ycsb_result_map | default({}) | combine(hostvars[item].ycsb_host_results | default({})) }}"
+          loop: "{{ client_hosts }}"
+
+        - name: Assert the run produced one result line per client process
+          run_once: true
+          assert:
+            that:
+              - (ycsb_result_map | default({}) | length) == (client_slots | length)
+              - (ycsb_result_map | default({}) | dict2items | selectattr('value', 'equalto', []) | list | length) == 0
+            fail_msg: >-
+              expected {{ client_slots | length }} client results
+              ({{ client_hosts | length }} hosts x {{ client_procs }}
+              processes), collected
+              {{ ycsb_result_map | default({}) | length }} -- a client host
+              dropped out of the play (unreachable, or removed by an earlier
+              failure)
+
+        - name: Write the result file
+          include_role:
+            name: commpass_run
+            tasks_from: write
+
+      always:
+        - name: Fetch this host's client latency dumps to the controller
+          when: inventory_hostname in client_hosts and results_dir | length > 0
+          fetch:
+            src: "{{ dump_dir }}/{{ item.name }}.csv"
+            dest: "{{ results_dir }}/"
+            flat: true
+          loop: "{{ my_slots }}"
+          loop_control:
+            label: "{{ item.name }}"
+          ignore_errors: true
+
+        - name: Fetch this host's member log to the controller
+          when: inventory_hostname in server_hosts and results_dir | length > 0 and run_logs is defined
+          fetch:
+            src: "{{ run_logs[0] }}"
+            dest: "{{ results_dir }}/member-logs/{{ inventory_hostname }}.log"
+            flat: true
+          ignore_errors: true
+
+        - name: Reap the {{ binary }} processes
+          include_role:
+            name: commpass_run
+            tasks_from: reap

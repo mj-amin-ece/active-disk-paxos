@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "perf-utah-xl170-5",
+  "description": "5-node CloudLab Utah xl170. Intel Xeon E5-2640 v4 (20 threads), 64 GB DRAM, Mellanox ConnectX-4 Lx at 25 GbE, which suits AF_XDP zero-copy. It matches the cluster det-bypass evaluates on.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "thesis evaluation: AF_XDP zero-copy performance, throughput of the kernel-side routines, mid-scale Multi-Paxos and VR end to end",
+  "params": {
+    "node_count": 5,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 2,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,8 @@
+---
+# The four entry points back to back, for a play with nothing in between. A
+# play that kills a node mid-run, or waits for discovery before its clients
+# start, includes them one by one (`include_role: tasks_from: launch`, ...).
+- include_tasks: launch.yaml
+- include_tasks: collect.yaml
+- include_tasks: reap.yaml
+- include_tasks: write.yaml

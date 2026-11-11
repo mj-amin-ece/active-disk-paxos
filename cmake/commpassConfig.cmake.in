@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(fmt)
+find_dependency(PkgConfig)
+pkg_check_modules(LIBBPF REQUIRED IMPORTED_TARGET GLOBAL libbpf)
+pkg_check_modules(LIBXDP REQUIRED IMPORTED_TARGET GLOBAL libxdp)
+pkg_check_modules(LIBIBVERBS REQUIRED IMPORTED_TARGET GLOBAL libibverbs)
+pkg_check_modules(LIBCGROUP REQUIRED IMPORTED_TARGET GLOBAL libcgroup)
+include("${CMAKE_CURRENT_LIST_DIR}/commpassTargets.cmake")
+check_required_components(commpass)

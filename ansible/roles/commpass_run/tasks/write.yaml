@@ -1,0 +1,105 @@
+---
+# write: one result file for the run, on the controller, through
+# `commpass-cloudlab results assemble` (cloudlab/tools/results.py; the page is
+# docs/internal/reference/results.md). Nothing from the run rides the argument
+# list: the raw output map, the probes map and the play's variables go through
+# files beside the result (removed after). A play's assertions run before this
+# step, so a red play writes no file.
+- name: Record the finish time (the controller's clock) and the result file's path
+  run_once: true
+  set_fact:
+    run_finished: "{{ lookup('pipe', 'date -u +%Y-%m-%dT%H:%M:%SZ') }}"
+    run_results_path: "{{ results_file | realpath }}"   # a relative path resolves against the controller process's directory, like a `copy: dest:`
+  when: results_file | length > 0
+
+- name: Create the results directory
+  run_once: true
+  delegate_to: localhost
+  become: false
+  file:
+    path: "{{ run_results_path | dirname }}"
+    state: directory
+    mode: "0755"
+  when: results_file | length > 0
+
+- name: Build the probes map
+  run_once: true
+  set_fact:
+    run_probes_map: >-
+      {{ run_probes_map | default({}) | combine({item: {
+           'cpu_before': hostvars[item].run_cpu_before.stdout | default(None),
+           'cpu_after': hostvars[item].run_cpu_after.stdout | default(None),
+           'ntp': (hostvars[item].run_ntp.stdout | default('')) | trim}}) }}
+  loop: "{{ run_hosts }}"
+  when: results_file | length > 0 and run_probes | bool
+
+# `run.commit` is the controller checkout's: `git describe` at write time, the
+# tree `just deploy` last synced. The tree and the build that ran on the nodes
+# are named by base_dir and build_preset, recorded with the play's variables.
+- name: Stage the raw output map, the probes map and the variables on the controller
+  run_once: true
+  delegate_to: localhost
+  become: false
+  copy:
+    dest: "{{ run_results_path }}.{{ item.name }}.tmp"
+    content: "{{ item.value | to_json }}"
+    mode: "0644"
+  loop:
+    - { name: raw, value: "{{ dict(run_hosts | zip(run_hosts | map('extract', hostvars, 'run_output'))) }}" }
+    - { name: probes, value: "{{ run_probes_map | default({}) }}" }
+    - { name: vars, value: "{{ run_variables | combine({'base_dir': base_dir, 'build_preset': build_preset}) }}" }
+  loop_control:
+    label: "{{ item.name }}"
+  when: results_file | length > 0
+
+- name: Write the result file, then remove the staged files whatever happened
+  when: results_file | length > 0
+  block:
+    - name: Write the result file (results assemble)
+      run_once: true
+      delegate_to: localhost
+      become: false
+      command:
+        chdir: "{{ playbook_dir }}"
+        argv:
+          - uv
+          - --project
+          - ../../cloudlab
+          - run
+          - commpass-cloudlab
+          - results
+          - assemble
+          - --raw
+          - "{{ run_results_path }}.raw.tmp"
+          - --variables
+          - "{{ run_results_path }}.vars.tmp"
+          - --probes
+          - "{{ run_results_path }}.probes.tmp"
+          - --out
+          - "{{ run_results_path }}"
+          - --tier
+          - "{{ run_tier }}"
+          - --play
+          - "{{ run_play }}"
+          - --started
+          - "{{ run_started }}"
+          - --finished
+          - "{{ run_finished }}"
+          - --caps-dir
+          - "{{ run_caps_dir }}"
+      register: run_write
+      changed_when: true
+
+    - name: Show where the result file is
+      run_once: true
+      debug:
+        msg: "{{ run_write.stdout | trim }}"
+  always:
+    - name: Remove the staged files
+      run_once: true
+      delegate_to: localhost
+      become: false
+      file:
+        path: "{{ run_results_path }}.{{ item }}.tmp"
+        state: absent
+      loop: [raw, probes, vars]

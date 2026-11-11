@@ -1,0 +1,74 @@
+---
+# Run examples/pingpong across the cluster to exercise the actual data path.
+#
+# The discover play only brings QPs up to RTS. The pingpong program posts real
+# sends/receives, so it is the test that proves data actually flows over the
+# selected protocol (in particular, that RoCE GID selection routes).
+#
+# The first inventory host initiates and counts round-trips, the second
+# echoes, and any further host completes Commpass::init then exits
+# (examples/pingpong.cpp handles the bystander role). All of them start
+# concurrently via async so they rendezvous inside the discovery window.
+#
+# Variables:
+# - iterations: round-trips the initiator performs (default 10000).
+# - backend: udp | afxdp | rdma (default: whatever Commpass selects).
+# - verify: true checks every echo against a counter-derived pattern, once each.
+# - window: pings kept in flight (default 1).
+#
+# Needs root for the same reason discover does: XDP probe during interface
+# discovery requires CAP_NET_ADMIN + CAP_BPF.
+
+- hosts: all
+  become: true
+  vars:
+    iterations: 10000
+    backend: ""      # udp | afxdp | rdma; empty lets Commpass choose
+    verify: false    # --verify: a counter-derived pattern checked on every echo
+    window: 1        # --window: pings kept in flight (several make the echoes overlap)
+    # The core the process is pinned to (`taskset -c`): empty leaves it to the scheduler, a number pins it, and
+    # `last` pins it to the host's last core. That is the core a tuned tier keeps free of the NIC's interrupts.
+    # On the tuned r320 the window-64 AF_XDP ping-pong reads 15.5 µs on the core of the interrupts and 6.4
+    # elsewhere, and unpinned the scheduler draws between the two.
+    pin_core: ""
+  tasks:
+    # CloudLab does NOT rename Linux interfaces to match the manifest's
+    # logical client_id; detect the Linux name per host from cluster_ip.
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: "Resolve the core to pin to (last = the host's last core)"
+      shell: "nproc"
+      register: nproc_out
+      changed_when: false
+      when: pin_core | string == 'last'
+
+    - name: Run examples/pingpong ({{ iterations }} round-trips) with a 60s timeout
+      command:
+        chdir: "{{ base_dir }}"
+        # name=ip peers as separate argv entries (cmd: string, shell-split).
+        cmd: >-
+            {% if pin_core | string | length > 0 %}taskset -c {{ (nproc_out.stdout | trim | int) - 1 if pin_core | string == 'last' else pin_core }}{% endif %}
+            ./build/{{ build_preset }}/examples/pingpong
+            {{ iface_lookup.stdout | trim }}
+            {{ iterations }}
+            {% if backend | length > 0 %}--backend {{ backend }}{% endif %}
+            {% if verify | bool %}--verify{% endif %}
+            --window {{ window }}
+            {% for h in groups['all'] %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+      async: 60
+      poll: 5
+      register: pingpong_out
+
+    - name: Show pingpong output
+      debug:
+        var: pingpong_out.stdout_lines
+    - name: "Show pingpong diagnostics (the library's warnings: a refused wake-up, the socket's statistics)"
+      debug:
+        var: pingpong_out.stderr_lines

@@ -1,0 +1,39 @@
+---
+# commpass_run: "launch, collect, reap, write" for the benchmark plays. A play
+# computes one command line per host and per process and includes the four
+# entry points in order (launch.yaml, collect.yaml, reap.yaml, write.yaml).
+# The file main.yaml runs them back to back for a play with nothing in
+# between. The play keeps its own assertions on the collected output. The
+# role never reads the inventory beyond `base_dir` and `build_preset`: the
+# play passes everything.
+run_play: ""                      # required: the play's file name (vr.yaml), recorded in the result file
+run_name: ""                      # required: the name of the binary, used by the reap's `pkill -x` and as the logs' name
+run_hosts: []                     # required: every participant (the hosts the role acts on)
+run_background_cmds: []           # per host: the command lines to launch in the background (set_fact)
+run_foreground_cmd: ""            # per host: one command line to run in the foreground, blocking (set_fact)
+run_timeout: 320                  # seconds: the foreground's `timeout`, the wait's bound
+run_wait_s: 0                     # with no foreground: seconds to wait after the launch (a timed run)
+run_wait_for: {}                  # with no foreground: {prefix: "DSM-RESULT", count: N}. The role polls this host's logs every
+                                  # 2 s until `count` lines start with `prefix`, or run_timeout passes
+run_env: ""                       # an `env A=B ...` prefix for every program of the run
+run_pin_core: ""                  # `taskset -c <core>` for every program of the run
+run_rt_prio: ""                   # `chrt -f <prio>` for every program of the run
+run_wrapper: ""                   # a command prefix between the pinning and the program, for every program of the run
+                                  # (`perf record -g -F 4000 -o <file> --`: the profile)
+run_perf_out: ""                  # the profile's data file on the host when run_wrapper records one: `perf report` of it
+                                  # is fetched beside the result file as <result>.<host>.perf.txt
+run_stat_out: ""                  # the file a `perf stat -o <file>` run_wrapper writes on the host: fetched beside the result file as <result>.<host>.stat.txt
+run_probes: false                 # snapshot /proc/stat's cpu lines before and after, and the clock-sync state
+run_probe_before: launch          # when the "before" snapshot is taken: launch (the whole run, ukharon.yaml's window) or
+                                  # collect (after the launch and the pause of the play: the window of vr.yaml covers the clients' load only)
+run_log_dir: /tmp/commpass-run    # on each host: <run_log_dir>/<run_name>-<i>.log per background command
+run_reap_scope: hosts             # hosts: the stale-kill and the reap act on run_hosts only (several sessions can share
+                                  # an inventory, ukharon_fp's fp_node_offset); all: on every host of the play (a stray
+                                  # replica of an earlier, larger run outside this run's slice answers on the wire)
+run_variables: {}                 # the play's variables to record in the result file, as strings
+# The tier the result file names: the last inventory source's stem
+# (inventories/<preset>.yaml -> the preset; the VM passes its Vagrant inventory
+# first and inventories/vm.yaml last). The matrix passes it explicitly.
+run_tier: "{{ (ansible_inventory_sources | last) | basename | splitext | first }}"
+run_caps_dir: "{{ playbook_dir }}/../../.matrix/{{ run_tier }}/caps"   # the capabilities probes the nodes block reads
+results_file: ""                  # controller path of the result file; empty = none written

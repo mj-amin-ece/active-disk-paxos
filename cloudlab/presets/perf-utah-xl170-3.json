@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "perf-utah-xl170-3",
+  "description": "3-node CloudLab Utah xl170. Intel Xeon E5-2640 v4 (20 threads), 64 GB DRAM, Mellanox ConnectX-4 Lx at 25 GbE. The NIC is Ethernet only: RDMA here is RoCEv2, not native InfiniBand. It is the smaller sibling of `perf-utah-xl170-5`, for the discover and RoCE bring-up tests.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "discover smoke tests and RoCE RDMA correctness on ConnectX-4 Lx; AF_XDP zero-copy",
+  "params": {
+    "node_count": 3,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

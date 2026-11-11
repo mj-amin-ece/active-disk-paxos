@@ -1,0 +1,110 @@
+---
+# Per-host capability probe for the scenario matrix. Writes one JSON file per
+# host into the local directory `caps_dir`, of this shape:
+#   `{"name": ..., "iface": ..., "rdma_devices": [...], "driver": ..., "kernel": ...,`
+#   ` "rx_queues": N, "tune_state": "stock|tuned|default|unknown", "ipoib": true|false, "io_uring": true|false, "isolated_cores": "2-19",`
+#   ` "tuning": {"mtu": …, "governor": …, "adaptive_rx": …, "adaptive_tx": …, "rx_usecs": …, "rx_frames": …, "rmem_default": …, "netdev_max_backlog": …}}`.
+# The `tuning` object holds the facts the tuning role changes, so two matrices can be compared knowing the state
+# they ran in. The `rx_queues` field is the NIC's current RX queue count (combined, else rx). The `tune_state`
+# field is what the tuning play last applied: the state the matrix ran in. The `isolated_cores` field is the
+# boot-isolated cores, "" on a stock host. The `ipoib` field is whether an IPoIB netdev exists on the host
+# (ARPHRD_INFINIBAND, type 32), up or down: the cells of the native InfiniBand plane bring it up themselves.
+# The `rdma_devices` field lists the verbs devices whose netdev is the cluster interface
+# (`rdma link show`), which is the binding commpass itself uses. The driver
+# comes from sysfs rather than ethtool so the probe has no tool to install.
+- hosts: all
+  become: true
+  vars:
+    caps_dir: "{{ playbook_dir }}/../../.matrix/caps"
+  tasks:
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: RDMA devices bound to that interface
+      shell: |
+        rdma link show 2>/dev/null | awk -v nd='{{ iface_lookup.stdout | trim }}' '
+            $0 ~ ("netdev " nd "( |$)") { split($2, a, "/"); print a[1] }' | sort -u
+      register: rdma_devs
+      changed_when: false
+
+    - name: NIC driver (sysfs; empty for a device without a driver link)
+      shell: "basename \"$(readlink /sys/class/net/{{ iface_lookup.stdout | trim }}/device/driver 2>/dev/null)\" 2>/dev/null || true"
+      register: driver
+      changed_when: false
+
+    - name: RX queue count (combined, else rx; 0 when ethtool has no channel information)
+      shell: |
+        ethtool -l {{ iface_lookup.stdout | trim }} 2>/dev/null | awk 'f && /^Combined:/{c=$2} f && /^RX:/{r=$2} /Current hardware settings/{f=1} END{if (c+0>0) print c; else if (r+0>0) print r; else print 0}'
+      register: rx_queues
+      changed_when: false
+
+    - name: Tune state (the tuning play's marker; 'stock' when the play never ran here)
+      shell: |
+        if [ -f /var/lib/commpass/tune-state ]; then cat /var/lib/commpass/tune-state; elif [ -f /var/lib/commpass/tune-default.json ]; then echo unknown; else echo stock; fi
+      register: tune_state
+      changed_when: false
+
+    - name: The boot-isolated cores (the shield play's range, or the operator's isolcpus=; empty on a stock host)
+      command: cat /sys/devices/system/cpu/isolated
+      register: isolated_cores
+      changed_when: false
+
+    - name: "io_uring: liburing installed and the kernel allowing io_uring (the example backend's cell)"
+      # The development package (the header and the pkg-config file) is what the build needs, not the runtime library
+      # alone. With io_uring_disabled=1 root is still allowed (the cells run as root) and 2 refuses everyone: both
+      # are reported false.
+      shell: |
+        if ! pkg-config --exists liburing 2>/dev/null; then echo false; exit 0; fi
+        d=$(sysctl -n kernel.io_uring_disabled 2>/dev/null || echo 0); [ "$d" = "0" ] && echo true || echo false
+      register: io_uring_present
+      changed_when: false
+    - name: An IPoIB netdev exists (type 32 = ARPHRD_INFINIBAND), up or down
+      shell: |
+        for t in /sys/class/net/*/type; do [ "$(cat "$t")" = 32 ] && { echo true; exit 0; }; done; echo false
+      register: ipoib_present
+      changed_when: false
+
+    - name: "The tuning facts (what the tuning role changes: MTU, governor, coalescing, socket buffers)"
+      shell: |
+        IF={{ iface_lookup.stdout | trim }}
+        CO=$(ethtool -c "$IF" 2>/dev/null || true)
+        echo "mtu=$(cat /sys/class/net/$IF/mtu)"
+        echo "governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo none)"
+        echo "adaptive_rx=$(printf '%s' "$CO" | awk '/^Adaptive RX/{print $3}')"
+        echo "adaptive_tx=$(printf '%s' "$CO" | awk '/^Adaptive RX/{print $5}')"
+        echo "rx_usecs=$(printf '%s' "$CO" | awk '/^rx-usecs:/{print $2}')"
+        echo "rx_frames=$(printf '%s' "$CO" | awk '/^rx-frames:/{print $2}')"
+        echo "rmem_default=$(sysctl -n net.core.rmem_default)"
+        echo "netdev_max_backlog=$(sysctl -n net.core.netdev_max_backlog)"
+      register: tuning_facts
+      changed_when: false
+
+    - name: Write the probe
+      copy:
+        dest: /tmp/commpass-caps.json
+        content: >-
+          {{ {
+               "name": inventory_hostname,
+               "iface": iface_lookup.stdout | trim,
+               "rdma_devices": rdma_devs.stdout_lines,
+               "driver": driver.stdout | trim,
+               "kernel": ansible_kernel,
+               "rx_queues": rx_queues.stdout | trim | int,
+               "tune_state": tune_state.stdout | trim,
+               "ipoib": (ipoib_present.stdout | trim) == "true",
+               "io_uring": (io_uring_present.stdout | trim) == "true",
+               "isolated_cores": isolated_cores.stdout | trim,
+               "tuning": dict(tuning_facts.stdout_lines | map('split', '=', 1))
+             } | to_nice_json }}
+
+    - name: Fetch it
+      fetch:
+        src: /tmp/commpass-caps.json
+        dest: "{{ caps_dir }}/{{ inventory_hostname }}.json"
+        flat: yes

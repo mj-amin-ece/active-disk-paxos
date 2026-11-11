@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "r320-8",
+  "description": "8-node APT r320 (apt.emulab.net), Mellanox ConnectX-3 (`mlx4_0`) on FDR InfiniBand: native InfiniBand RDMA, where the xl170 nodes have RoCE. It was the fallback evaluation cluster while the xl170 nodes were unavailable. It also enabled the InfiniBand-only features (UD multicast). The mlx4 driver has no AF_XDP zero-copy: AF_XDP ran in copy or generic mode.",
+  "cluster_hint": "apt.emulab.net",
+  "use_for": "thesis evaluation on native InfiniBand: the false-positive-rate sweeps of the detectors (`examples/fd --probe`, ring and all-to-all), the one-sided RDMA detector (`--plane write`), VR up to f=3",
+  "served": "The detectors' false-positive sweeps on native InfiniBand.",
+  "params": {
+    "node_count": 8,
+    "hardware": "r320",
+    "os_image": "urn:publicid:IDN+apt.emulab.net+image+xdp-bypass23-PG0//swarm-kv-24.04",
+    "link_speed_kbps": 0,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,36 @@
+---
+# Stop a (possibly crashed) Electrode run and return the NIC to a clean state.
+# Kill any replica, SIGINT the handler so it detaches XDP+TC itself, then
+# force-detach as a fallback in case the handler had already died. Safe to run
+# on the whole cluster: pkill matches nothing on the client node.
+#
+# Vars: electrode_base_dir (default /local/electrode).
+
+- hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    electrode_base_dir: /local/electrode
+  tasks:
+    - name: Detect interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    # [x]/[b] bracket = self-exclude so pkill -f doesn't match (and kill) this
+    # very shell, whose argv contains the pattern.
+    - name: Stop client/replica/handler and force-detach the eBPF
+      shell: |
+        pkill -f '[b]ench/client' 2>/dev/null || true
+        pkill -f '[b]ench/replica' 2>/dev/null || true
+        pkill -INT -x fast 2>/dev/null || true
+        sleep 1
+        pkill -9 -x fast 2>/dev/null || true
+        ip link set dev {{ iface_lookup.stdout | trim }} xdp off 2>/dev/null || true
+        tc qdisc del dev {{ iface_lookup.stdout | trim }} clsact 2>/dev/null || true
+        rm -f /sys/fs/bpf/FastBroadCast /sys/fs/bpf/paxos_prepare_buffer /sys/fs/bpf/paxos_request_buffer /sys/fs/bpf/paxos_ctr_state 2>/dev/null || true
+      changed_when: false

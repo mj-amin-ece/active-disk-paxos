@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "groupd-xl170",
+  "description": "7-node CloudLab Utah xl170 for group D of the distributed systems 26/27 project: Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx at 25 GbE. RDMA runs as RoCE v2 on the experiment LAN, and AF_XDP runs in zero-copy mode. The instructors create the experiment and send its manifest to the group.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "distributed systems 26/27 group project: the xl170 cluster of group D",
+  "params": {
+    "node_count": 7,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,98 @@
+==== OLD: a design sketch, kept for the record ====
+This file was written before the library's API settled. The commpass.* calls
+below are not functions of the library: do not read them as its API.
+The current programs are examples/clean/c_ufd_two_sided.cpp and
+examples/clean/c_ufd_onesided_read.cpp, and examples/fd.cpp in full.
+The thesis's Appendix A has the pseudocode of the protocols as the thesis
+measured them. Where it and the code differ, the code is right.
+===================================================
+
+==== uKharon kernel failure detector ===
+Page 105: "kernel failures"
+
+Processes are arranged in a logical ring and send hearbeats to their successor.
+Once a nodes does not receive a heartbeat within a given timeout, it reports the
+failure and broadcasts the notification to other nodes.
+
+uKharon implementation uses kenel hooks and RDMA reads: a node writes a heartbeat
+in a local counter rather then sending it and its predecessor RMDA-reads it at a
+precise interval. When it reads the same value twice, it signals a notification
+
+========================================
+
+>>>> nodeJ
+
+// message IDs
+HEARTBEAT = 1
+FAILURE = 2
+
+// State
+nodes = [node1, node2 ... nodeN]
+alive_nodes = nodes
+id = j
+predecessor = j - 1
+successor = j + 1
+my_hb = 0
+predecessor_hb = 0
+predecessor_hb_prev = predecessor_hb
+
+// Callbacks
+
+fn hb (
+    my_hb++
+
+    commpass.send(
+        msg_id: HEARTBEAT,
+        dest: successor,
+        payload: [my_hb],
+        opts: LOW_LAT
+    )
+)
+
+fn hb_check() {
+
+    if  predecessor_hb == predecessor_hb_prev {
+        commpass.send (
+            msg_id: FAILURE,
+            dest: alive_nodes,
+            payload: [predecessor],
+            opts: ACTIVE,BROADCAST, LOW_LAT
+        )
+
+        alive_nodes[predecessor] = 0
+    }
+    else {
+        predecessor_hb = predecessor_hb_prev
+    }
+}
+
+fn on_failure (
+    app.notify_failure()
+    active_nodes[failed_node] = 0
+)
+
+
+// Commpass actions
+
+commpass.cron(
+    freq: 10,
+    callback: hb
+    opts: STABLE
+)
+
+commpass.recv_passive ( // passive = pure in this case
+    msg_id: HEARTBEAT,
+    opts: LOW_LAT,
+    buf: predecessor_hb
+)
+
+commpass.cron (
+    freq: 20,
+    callback: hb_check()
+)
+
+commpass.recv(
+    msg_id: FAILURE,
+    opts: ACTIVE,  NO_COPY
+    callback: on_failure()
+)

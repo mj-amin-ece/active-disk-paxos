@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "perf-utah-xl170-8",
+  "description": "8-node CloudLab Utah xl170, a sibling of `perf-utah-xl170-5`. Intel Xeon E5-2640 v4 (20 threads), 64 GB DRAM, Mellanox ConnectX-4 Lx at 25 GbE, which suits AF_XDP zero-copy. Eight nodes hold Multi-Paxos or VR up to f=3 (7 replicas and 1 client), which matches the largest configuration Electrode published.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "thesis evaluation: VR at f=1, 2 and 3 on UDP, AF_XDP and RDMA, head to head with the 3, 5 and 7 replicas of Electrode",
+  "served": "The replication study of the paper, VR against Electrode at f = 1, 2 and 3 (the latency-throughput figure). It also served the arena CAS probes and the single-threaded detector probes.",
+  "params": {
+    "node_count": 8,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 2,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,187 @@
+# The clang-tidy configuration of commpass: one set of checks for the library, the examples and the tests.
+#
+# Every check that is on is an error. A check that is not worth an error is off, with its reason below.
+#
+# Run on one unit, after a build of the debug preset: `clang-tidy -p build/debug src/commpass.cpp`.
+# Run over every unit of the compile database, in parallel: `just tidy`.
+# Check this file against the installed clang-tidy: `clang-tidy --verify-config`.
+#
+# The tests relax three things in configurations of their own (tests/.clang-tidy and the two under examples/).
+
+Checks: >
+  bugprone-*,
+  cert-*,
+  clang-analyzer-*,
+  concurrency-*,
+  cppcoreguidelines-*,
+  misc-*,
+  modernize-*,
+  performance-*,
+  portability-*,
+  readability-*,
+  -bugprone-narrowing-conversions,
+  -cppcoreguidelines-narrowing-conversions,
+  -bugprone-signed-bitwise,
+  -cppcoreguidelines-avoid-c-arrays,
+  -modernize-avoid-c-arrays,
+  -cppcoreguidelines-no-malloc,
+  -cppcoreguidelines-owning-memory,
+  -cppcoreguidelines-pro-bounds-array-to-pointer-decay,
+  -cppcoreguidelines-pro-bounds-avoid-unchecked-container-access,
+  -cppcoreguidelines-pro-bounds-constant-array-index,
+  -cppcoreguidelines-pro-bounds-pointer-arithmetic,
+  -cppcoreguidelines-pro-type-cstyle-cast,
+  -cppcoreguidelines-pro-type-reinterpret-cast,
+  -cppcoreguidelines-pro-type-union-access,
+  -cppcoreguidelines-pro-type-vararg,
+  -performance-enum-size,
+  -cert-dcl03-c,
+  -misc-static-assert,
+  -clang-analyzer-optin.performance.Padding,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-exception-escape,
+  -bugprone-invalid-enum-default-initialization,
+  -bugprone-throwing-static-initialization,
+  -cert-err58-cpp,
+  -bugprone-use-after-move,
+  -concurrency-mt-unsafe,
+  -cppcoreguidelines-avoid-const-or-ref-data-members,
+  -cppcoreguidelines-avoid-do-while,
+  -cppcoreguidelines-avoid-non-const-global-variables,
+  -cppcoreguidelines-macro-usage,
+  -cppcoreguidelines-missing-std-forward,
+  -cppcoreguidelines-rvalue-reference-param-not-moved,
+  -cppcoreguidelines-non-private-member-variables-in-classes,
+  -misc-non-private-member-variables-in-classes,
+  -cppcoreguidelines-special-member-functions,
+  -cppcoreguidelines-use-enum-class,
+  -misc-multiple-inheritance,
+  -misc-no-recursion,
+  -misc-override-with-different-visibility,
+  -misc-unused-parameters,
+  -clang-diagnostic-unused-parameter,
+  -misc-use-anonymous-namespace,
+  -misc-use-internal-linkage,
+  -misc-include-cleaner,
+  -modernize-pass-by-value,
+  -modernize-return-braced-init-list,
+  -modernize-use-designated-initializers,
+  -modernize-use-nodiscard,
+  -modernize-use-std-print,
+  -modernize-use-trailing-return-type,
+  -portability-avoid-pragma-once,
+  -cppcoreguidelines-avoid-magic-numbers,
+  -readability-redundant-access-specifiers,
+  -readability-trailing-comma,
+  -readability-uppercase-literal-suffix
+
+# Why each group above is off, in the order of the list.
+#
+# The code that speaks to the kernel and to the verbs works on raw bytes. It narrows to the width of a wire field.
+# It combines the flags of libibverbs, and small unsigned types that integer promotion makes signed. It keeps C
+# arrays in the structures the kernel defines, allocates aligned memory, and reaches a header by a cast and an
+# offset. The checks from `bugprone-narrowing-conversions` to `performance-enum-size` refuse each of these. The
+# bit-operation check (analysis/readability/check_bit_ops.py) reads every shift and mask in their place.
+#
+# `misc-static-assert` and its alias: with the `assert` macro of a recent C library the check reports a run-time
+# condition as a constant (`assert(x < 5)` on a parameter).
+#
+# The padding checker of the analyser: a structure's fields are in the order they are documented and read, which
+# is not the order that packs best.
+#
+# From `bugprone-easily-swappable-parameters` to `misc-include-cleaner`: rules the design does not follow, or that
+# cannot see it. A reference member is how a type holds what it does not own. A plain structure has public fields.
+# The special members are declared by need. The registries and the logger are globals. A default of an interface
+# names a parameter it does not use. The expression tree of the DSL is walked by recursion. `use-after-move` does
+# not know a frame that is taken, and `include-cleaner` has no mapping for the kernel's headers.
+#
+# From `modernize-pass-by-value` to `portability-avoid-pragma-once`: a style the tree does not use. The return
+# type leads a declaration, and `[[nodiscard]]` is written by hand where a result must be read. The headers open
+# with `#pragma once`. `<print>` is not in the library of the pinned compiler (g++-13).
+#
+# The last four: `avoid-magic-numbers` is an alias of `readability-magic-numbers`, which is on with its options
+# below, and the three others are matters of layout the formatter does not share.
+
+# Every check that is on fails a run.
+WarningsAsErrors: '*'
+
+# The headers diagnosed through a unit: every header of the tree. The fetched dependencies sit under `_deps` in the
+# build directory, and their `include` directories would match the first expression.
+HeaderFilterRegex: '^.*/(include|src|examples|tests)/.*\.h$'
+ExcludeHeaderFilterRegex: '^.*/_deps/.*$'
+
+# The compile commands are g++'s. A warning option only g++ knows (one unit silences a false positive of g++ 13.3
+# with one) is not the lint's finding.
+ExtraArgs: ['-Wno-unknown-warning-option']
+
+# Match the project formatter when applying fixes.
+FormatStyle: file
+
+CheckOptions:
+  - key: readability-function-cognitive-complexity.Threshold
+    value: '25'
+  - key: readability-identifier-length.MinimumVariableNameLength
+    value: '3'
+  - key: readability-identifier-length.MinimumParameterNameLength
+    value: '3'
+  - key: readability-identifier-length.IgnoredVariableNames
+    value: '^(i|j|k|n|it|fd|rc|id|wr|qp|cq|pd|mr)$'
+  - key: readability-identifier-length.IgnoredParameterNames
+    value: '^(i|j|k|n|it|fd|rc|id|wr|qp|cq|pd|mr)$'
+  # 0, 1, 2 and the powers of two the arena geometry uses.
+  - key: readability-magic-numbers.IgnoredIntegerValues
+    value: '0;1;2;4;8;16;32;64;128;256;512;1024;2048;4096'
+  # The repository's conventions: CamelCase types, lower_case functions, variables, parameters and namespaces,
+  # UPPER_CASE constants and enumerators, m_ members. Not judged: class-scope constants (size, serialized_size read
+  # as traits), the trait templates and their _v/_t values (the standard library's lower_case).
+  - key: readability-identifier-naming.ClassCase
+    value: CamelCase
+  - key: readability-identifier-naming.StructCase
+    value: CamelCase
+  - key: readability-identifier-naming.EnumCase
+    value: CamelCase
+  # An enumerator is a constant: Kind::UDP, Policy::HIGH_THROUGHPUT, ErrorCode::BAD_ARGUMENT.
+  - key: readability-identifier-naming.EnumConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.ScopedEnumConstantCase
+    value: UPPER_CASE
+  # An ignored regexp must match the whole identifier, because clang-tidy anchors the value at both ends. A prefix is
+  # written with `.*`, and an anchor inside the value matches nothing. An alternation is grouped in parentheses:
+  # ungrouped, the anchors bind to its outer branches only, and a bare middle branch exempts any name that merely
+  # contains it. `test_the_naming_exemptions_match_whole_identifiers` probes it.
+  - key: readability-identifier-naming.ClassIgnoredRegexp
+    value: '((is_|has_|tot_|first_|one_|state_|expression_).*|iterator|const_iterator|payload_tag)'
+  - key: readability-identifier-naming.StructIgnoredRegexp
+    value: '((is_|has_|tot_|first_|one_|state_|expression_).*|iterator|const_iterator|payload_tag)'
+  - key: readability-identifier-naming.GlobalConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.GlobalConstantIgnoredRegexp
+    value: '(.*(_v|_t)|value|size|serialized_size)'
+  # A declaration takes its naming style from the translation unit, not from its own file: a header included by a
+  # test is judged by the test's configuration.
+  - key: readability-identifier-naming.GetConfigPerFile
+    value: 'false'
+  - key: readability-identifier-naming.StaticConstantCase
+    value: UPPER_CASE
+  - key: readability-identifier-naming.FunctionCase
+    value: lower_case
+  - key: readability-identifier-naming.VariableCase
+    value: lower_case
+  - key: readability-identifier-naming.ParameterCase
+    value: lower_case
+  - key: readability-identifier-naming.NamespaceCase
+    value: lower_case
+  - key: readability-identifier-naming.PrivateMemberPrefix
+    value: 'm_'
+  - key: readability-identifier-naming.ProtectedMemberPrefix
+    value: 'm_'
+  - key: readability-function-size.LineThreshold
+    value: '120'
+  - key: cppcoreguidelines-init-variables.IncludeStyle
+    value: llvm
+  - key: modernize-use-default-member-init.UseAssignment
+    value: 'true'
+  - key: performance-for-range-copy.WarnOnAllAutoCopies
+    value: 'true'
+  - key: performance-unnecessary-value-param.AllowedTypes
+    value: ''

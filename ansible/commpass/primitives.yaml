@@ -1,0 +1,96 @@
+# The baseline's instrument: examples/primitives on three nodes, the first the initiator, the other two
+# responders. The initiator times `ops` round trips of each primitive the backend offers. Those are send, send
+# with eight in flight, ack, quorum, the kernel-side twins where the responders offload, and on RDMA the
+# one-sided read, write and cas. It prints one PRIM-RESULT line per primitive, a PRIM-SKIP for one it could not
+# time, then PRIM-DONE; the responders serve until reaped. Every node runs in the background through the
+# commpass_run role and the initiator is waited for on its PRIM-DONE line, so the run ends with the measurement.
+#
+# The baseline runs this play under a `perf stat` wrapper (analysis/milestone/actions.sh): run_wrapper on every
+# program, run_stat_out the file the wrapper writes, fetched beside the result file as <result>.<host>.stat.txt.
+#
+# Variables: backend (udp|afxdp|rdma|auto), ops (round trips per primitive), power (auto|high|balanced|low: the
+# initiator's power level, the loop's wait), run_timeout (the bound on the wait for PRIM-DONE), results_file.
+---
+- hosts: all
+  become: true
+  any_errors_fatal: true
+  vars:
+    backend: auto
+    ops: 10000
+    power: balanced
+    run_timeout: 300
+    run_play: primitives.yaml
+    run_name: primitives
+    run_hosts: "{{ groups['all'][:3] }}"
+    initiator: "{{ groups['all'][0] }}"
+    run_variables:
+      backend: "{{ backend }}"
+      ops: "{{ ops }}"
+      power: "{{ power }}"
+  tasks:
+    - name: Assert the inventory seats the initiator and two responders
+      run_once: true
+      assert:
+        that: groups['all'] | length >= 3
+        fail_msg: "primitives needs three hosts (the initiator and two responders); the inventory has {{ groups['all'] | length }}"
+
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Build the peer list (name=ip in inventory order, identical on every node)
+      run_once: true
+      set_fact:
+        peer_args: >-
+          {% for h in run_hosts %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+
+    # Two tasks: a fact set in a task is not visible to the other facts of the same task.
+    - name: Name this host's primitives command line
+      when: inventory_hostname in run_hosts
+      set_fact:
+        prim_cmd: "./build/{{ build_preset }}/examples/primitives {{ iface_lookup.stdout | trim }} {{ backend }} {{ ops }} --power {{ power }} {{ peer_args }}"
+
+    - name: Name this host's primitives command line for the role (every node in the background; the initiator waits for its PRIM-DONE line)
+      when: inventory_hostname in run_hosts
+      set_fact:
+        run_background_cmds: "{{ [prim_cmd] }}"
+        run_foreground_cmd: ""
+        run_wait_for: "{{ {'prefix': 'PRIM-DONE', 'count': 1} if inventory_hostname == initiator else {} }}"
+
+    - name: Launch every node's primitives in the background
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Wait for the initiator's PRIM-DONE line (bounded by run_timeout) and collect every host's output
+      include_role:
+        name: commpass_run
+        tasks_from: collect
+
+    - name: Show the initiator's PRIM lines
+      when: inventory_hostname == initiator
+      debug:
+        msg: "{{ run_output.stdout | split('\n') | select('match', '^PRIM-') | list }}"
+
+    - name: Assert the initiator printed its PRIM-DONE line
+      when: inventory_hostname == initiator
+      assert:
+        that: (run_output.stdout | split('\n') | select('match', '^PRIM-DONE') | list | length) == 1
+        fail_msg: >-
+          {{ inventory_hostname }}: no PRIM-DONE line -- a primitive stalled or the run aborted (a stall to run_timeout
+          looks the same). Its log's last lines: [{{ (run_output.stdout | split('\n'))[-3:] | join(' / ') }}].
+
+    - name: Reap the primitives processes
+      include_role:
+        name: commpass_run
+        tasks_from: reap
+
+    - name: Write the result file
+      include_role:
+        name: commpass_run
+        tasks_from: write

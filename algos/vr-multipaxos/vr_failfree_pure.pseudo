@@ -1,0 +1,154 @@
+==== OLD: a design sketch, kept for the record ====
+This file was written before the library's API settled. The commpass.* calls
+below are not functions of the library: do not read them as its API.
+No example runs this version whole. examples/quorum_kernel.cpp and
+examples/ack_kernel.cpp show its two kernel-side routines alone.
+The thesis's Appendix A has the pseudocode of the protocols as the thesis
+measured them. Where it and the code differ, the code is right.
+===================================================
+
+==== Normal Operation only ====
+- no failures = no view change
+- no recovery
+- no state transfer, replica can get stuck behind if message lost
+- no message reordering
+
+Page 4 in vr-revisited.
+
+note: Electrode implements only this version
+
+Assuming no message reordering means that if a replica sends PREPARE_OK for
+message req N, then the primary must received PREPARE_OK for N-1
+================================
+
+>>>> All nodes
+
+// Message IDS
+
+REQ = 1          // request from a client
+PREPARE = 2         // primary to replicas proposal
+PREPARE_OK = 3      // replica to primary
+REPLY = 4           // successful request reply from primary to client
+
+// State
+nodes = [node1, node2, node3]
+myid = 1
+view_number = 0
+status = "normal"
+op_number = 0       // most recent request
+log = []            // requests received in the assigned order
+commit_number = 0   // op_number of most recently commited op
+client_table = {}   // most recent req_number for given client
+to_commit = []      // FIFO ordered list of ops to commit
+committed = []      // values commited, applications reads from here (?)
+
+>>>> Primary node
+
+commit_timeout = 0
+
+commpass.timeout(
+    timeout_obj: commit_timeout,
+    callback: fn (
+        reply: commpass.send(
+            msg_id: COMMIT,
+            dest: nodes,
+            payload: [view_number, commit_number],
+            opts: ACTIVE, BROADCAST
+        )
+    )
+)
+
+commpass.quorum_pure(
+    msg_id = PREPARE_OK,
+    payload_in = [view_number, op_number, myid],
+    condition = (
+        quorum: 1       // special condition, bitmap on nodes
+    ),
+    update: (
+        to_commit.push(payload_in.op_number)
+    ),
+)
+
+commpass.cron (
+    freq: 0,    // Poll at max freq
+    callback: fn (
+        if (to.commit.first != empty) {
+            result = app.commit(log[to_commit.first].op),
+            commit_number = to_commit.first
+            to_commit.pop()
+            reply: commpass.send (
+                msg_id: REPLY,
+                dest: client,
+                payload: [view_number, view_number, log[commit_number].req_number, result]
+            )
+        }
+    )
+)
+
+
+// req = {msg, client_id, req_number}
+commpass.recv(
+    msg_id: REQ,
+    pkt_in: [msg, client_id, req_number],
+    opts: HIGH_TPUT
+    callback: fn (
+        if req_number <= client_table.client_id.req_number {
+            // omitting re-send response if req_number is the most recent
+            continue
+        }
+        op_number += 1
+        log.push(req)
+        client_table.client_id = req
+
+        commpass.send(
+            msg_id: PREPARE,
+            dest: nodes,
+            payload: [view_number, req, op_number, commit_number],
+        )
+        commit_timeout.reset()
+    )
+)
+
+>>>> Replica node
+
+commpass.ack_pure (
+    msg_id: PREPARE,
+    payload_in: [view_number, req, op_number, commit_number],
+    payload_out: []
+    condition: (
+        payload_in.op_number == state.op_number + 1
+    ),
+    update: (
+        op_number = payload_in.op_number,
+        log.push(req),
+        client_table.client_id = req.client_id
+        to_commit.push(commit_number)
+    ),
+    reply: commpass.send(
+        msg_id: PREPARE_OK,
+        dest: null,         // filled by ACK
+        payload: [view_number, op_number, myid],
+        opts: ACTIVE, LOW_LAT
+    )
+)
+
+commpass.cron (
+    freq: 10,
+    callback: fn (
+        if (to_commit.first != empty && op_number > to_commit.first) {
+            result = app.commit(log[to_commit.first].op)
+            commit_number = to_commit.first
+            to_commit.pop()
+        }
+    )
+)
+
+commpass.recv(
+    msg_id: COMMIT,
+    payload_in: [view_number, commit_number],
+    callback: fn (
+        if commit_numer not in committed {
+            app.commit(log[commit_payload[1]].op)
+        }
+    )
+)

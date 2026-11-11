@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "electrode-utah-xl170-8",
+  "description": "8-node CloudLab Utah xl170 for reproducing the Multi-Paxos/VR baseline of Electrode (NSDI'23) with 7 replicas and 1 client. That is the largest configuration of the Electrode paper, which evaluated 3, 5 and 7 replicas with 1 client. It runs Ubuntu 20.04 with the mainline kernel 5.8.0, which `just electrode-prepare` installs. The eBPF data plane of Electrode derives from BMC and is pinned to 5.8 (legacy `bpf_map_def`, in-tree libbpf), so Ubuntu 24.04 with kernel 6.8 would need a port. This is not a commpass cluster: the `commpass_*` and `build_preset` fields are unused and `auto_bootstrap` stays false. The `electrode-*` recipes and the plays under `ansible/electrode/` provision it: the kernel upgrade, the dependencies, the kernel-source build, the NIC tuning and the generated configuration.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "Electrode NSDI'23 baseline reproduction (Multi-Paxos/VR with eBPF), as a comparison point for commpass",
+  "params": {
+    "node_count": 8,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU20-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

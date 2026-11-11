@@ -1,0 +1,14 @@
+---
+# The NIC/CPU tuning that the commpass cluster (commpass/tune.yaml) and the
+# Electrode baseline (electrode/configure.yaml) both apply, parameterised by
+# the interface. One role tunes the two systems, so they stand on equal
+# footing. The caller detects the interface bearing cluster_ip and passes it;
+# nothing here reads the inventory.
+nic_tuning_iface: ""                      # required: the interface to tune
+nic_tuning_state: tuned                   # tuned | default (default restores the recorded stock state)
+nic_tuning_queues: single                 # single: one combined channel, every NIC IRQ on CPU 0 (a replica, every commpass node);
+                                          # spread: up to 16 combined channels, IRQs round-robin over 16 cores (Electrode's client,
+                                          # one OS thread per logical client)
+nic_tuning_mtu: 3000
+nic_tuning_record: /var/lib/commpass/tune-default.json   # the stock state, written the first time `tuned` changes a node, never overwritten
+nic_tuning_state_file: /var/lib/commpass/tune-state      # the last state applied; commpass/capabilities.yaml reads it

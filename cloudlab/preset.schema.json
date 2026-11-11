@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "PresetParams": {
+      "additionalProperties": false,
+      "description": "The parameter block of a preset: what the CloudLab portal form expects.",
+      "properties": {
+        "node_count": {
+          "description": "Cluster size; same as the profile's node_count.",
+          "maximum": 32,
+          "minimum": 2,
+          "title": "Node Count",
+          "type": "integer"
+        },
+        "hardware": {
+          "description": "CloudLab hardware class, e.g. 'r320' (IB-native), 'xl170' (ConnectX-4 Lx 25 GbE), 'r6525' (ConnectX-5 100 GbE), 'r7525' (BlueField-2). See cloudlab/profile.py for the full list.",
+          "minLength": 1,
+          "title": "Hardware",
+          "type": "string"
+        },
+        "os_image": {
+          "description": "Disk-image URN; e.g. swarm-kv-24.04 on APT, or stock Ubuntu.",
+          "minLength": 1,
+          "title": "Os Image",
+          "type": "string"
+        },
+        "link_speed_kbps": {
+          "description": "Experimental LAN bandwidth in kbps; 0 = cluster default.",
+          "minimum": 0,
+          "title": "Link Speed Kbps",
+          "type": "integer"
+        },
+        "experiment_subnet_octet": {
+          "description": "Third octet of the experimental /24 (10.10.X.0/24).",
+          "maximum": 254,
+          "minimum": 1,
+          "title": "Experiment Subnet Octet",
+          "type": "integer"
+        },
+        "auto_bootstrap": {
+          "default": false,
+          "description": "True: profile startup script runs prepare + bootstrap.",
+          "title": "Auto Bootstrap",
+          "type": "boolean"
+        },
+        "commpass_repo": {
+          "default": "https://github.com/swystems/commpass.git",
+          "description": "Git URL (only used when auto_bootstrap is true).",
+          "title": "Commpass Repo",
+          "type": "string"
+        },
+        "commpass_branch": {
+          "default": "dev",
+          "description": "Git branch / tag (only used when auto_bootstrap is true).",
+          "minLength": 1,
+          "title": "Commpass Branch",
+          "type": "string"
+        },
+        "build_preset": {
+          "default": "release",
+          "description": "CMake preset to configure + build with.",
+          "enum": [
+            "debug",
+            "release",
+            "asan",
+            "tsan",
+            "ubsan"
+          ],
+          "title": "Build Preset",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_count",
+        "hardware",
+        "os_image",
+        "link_speed_kbps",
+        "experiment_subnet_octet"
+      ],
+      "title": "PresetParams",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A named cluster shape recorded under cloudlab/presets/<name>.json.",
+  "properties": {
+    "$schema": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Path to preset.schema.json, for editor autocomplete.",
+      "title": "$Schema"
+    },
+    "name": {
+      "description": "Lowercase-dash-name, used in inventory filenames.",
+      "minLength": 1,
+      "pattern": "^[a-z][a-z0-9-]*$",
+      "title": "Name",
+      "type": "string"
+    },
+    "description": {
+      "minLength": 1,
+      "title": "Description",
+      "type": "string"
+    },
+    "cluster_hint": {
+      "description": "CloudLab cluster hint, e.g. 'apt.emulab.net'.",
+      "minLength": 1,
+      "title": "Cluster Hint",
+      "type": "string"
+    },
+    "use_for": {
+      "description": "Thesis-chapter or experiment this preset is for.",
+      "minLength": 1,
+      "title": "Use For",
+      "type": "string"
+    },
+    "served": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "A campaign preset (presets/campaigns/): the study of the paper or the thesis it served. Absent on a developer's preset.",
+      "title": "Served"
+    },
+    "params": {
+      "$ref": "#/$defs/PresetParams"
+    }
+  },
+  "required": [
+    "name",
+    "description",
+    "cluster_hint",
+    "use_for",
+    "params"
+  ],
+  "title": "Preset",
+  "type": "object"
+}

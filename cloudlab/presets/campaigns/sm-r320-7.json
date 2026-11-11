@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "sm-r320-7",
+  "description": "7-node APT r320 (apt.emulab.net), Mellanox ConnectX-3 (`mlx4_0`) on FDR InfiniBand: native InfiniBand RDMA. It followed `sm-r320-9` when nine r320 nodes were not available to instantiate. It validated the distributed shared memory: seven nodes hold up to 2f+1 register replicas at f=3, plus the readers and writers. The campaign ran one-sided READ, WRITE and CAS over IPoIB (`just rdma`), because the experimental LAN is wired to the Ethernet port of the ConnectX-3. The mlx4 driver has no AF_XDP zero-copy (copy or generic mode), and the campaign needed the single-RX-queue fallback (`ethtool -L rx 1 tx 1`). The nodes booted the stock `UBUNTU24-64-STD` image, and the prepare play upgraded the kernel to the HWE line, 6.17 or later.",
+  "cluster_hint": "apt.emulab.net",
+  "use_for": "validation runs of the distributed shared memory (ABD over messages against CAS-ABD over one-sided RDMA) on the UDP, AF_XDP and RDMA backends",
+  "served": "The YCSB workloads A and B of the register study, 3 servers and 16 client processes on 4 hosts.",
+  "params": {
+    "node_count": 7,
+    "hardware": "r320",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 0,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

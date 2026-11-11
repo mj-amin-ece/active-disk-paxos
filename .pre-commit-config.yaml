@@ -1,0 +1,158 @@
+# Run on the staged files: `pre-commit run`.
+# Run on the whole tree: `pre-commit run --all-files`.
+# Run the push stage's hook, the lint: `just tidy`.
+# Install the git hooks once per clone: `pre-commit install --install-hooks`.
+
+default_install_hook_types: [pre-commit, pre-push]
+
+# A hook runs at a commit unless it names another stage. The push stage holds the lint alone: git connects to the
+# remote before it runs the push hooks, and the remote closes a connection that stays idle for minutes. The whole
+# check is `just check`, which `just push` runs before it pushes and the workflow runs on every pull request.
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        exclude: '\.md$|^tests/unit/xdp/golden/'
+      - id: end-of-file-fixer
+        exclude: '^tests/unit/xdp/golden/'
+      - id: mixed-line-ending
+        args: [--fix=lf]
+      - id: check-yaml
+        # mkdocs.yml uses Material's !!python/name:... tags for icons/emoji.
+        args: [--unsafe]
+      - id: check-json
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        # The research papers under algos/ are PDFs of up to a few MB by nature (read-only reference,
+        # AGENTS.md): exempt; everything else keeps the hook's 500 KB bar.
+        exclude: '^algos/.*\.pdf$'
+      - id: check-symlinks
+      - id: check-executables-have-shebangs
+      - id: check-shebang-scripts-are-executable
+
+  # The formatter's version is pinned here and decides the layout. Keep it at the current release, which is what a
+  # developer's editor runs: `pre-commit autoupdate` moves every pin of this file.
+  - repo: https://github.com/pre-commit/mirrors-clang-format
+    rev: v23.1.5
+    hooks:
+      - id: clang-format
+        types_or: [c, c++]
+        # The frozen copies of the paper's programs are text, not code under maintenance. The fixtures of the
+        # readability checks are inputs whose layout the tests read. The golden files are generated C that a test
+        # compares byte for byte.
+        exclude: ^analysis/(loc/programs|readability/fixtures)/|^tests/unit/xdp/golden/
+
+  - repo: https://github.com/cheshirekow/cmake-format-precommit
+    rev: v0.6.13
+    hooks:
+      - id: cmake-format
+        additional_dependencies: [pyyaml]
+      - id: cmake-lint
+        additional_dependencies: [pyyaml]
+
+  # The Python of the tooling (analysis/, cloudlab/, tools/): one formatter and one linter, configured by ruff.toml
+  # at the root.
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+      - id: ruff-format
+
+  # The shell scripts (analysis/, tools/, the root's build scripts); the hook brings its own shellcheck.
+  - repo: https://github.com/shellcheck-py/shellcheck-py
+    rev: v0.11.0.1
+    hooks:
+      - id: shellcheck
+        args: [-x]
+
+  # The repository's checks, run with the system's tools. The lint runs on a push and not on a commit. It reads the
+  # compile commands of the debug build (build/debug): build that preset first.
+  - repo: local
+    hooks:
+      # The include-layer check (analysis/layering): no include points to a layer above, the per-transport directories
+      # are private to the backends, the facade header includes only what its signatures need. Milliseconds; it runs
+      # on every commit that touches a header or a source of include/ or src/.
+      - id: layering
+        name: include-layer check
+        language: system
+        entry: python3 analysis/layering/check_includes.py
+        pass_filenames: false
+        files: '^(include|src)/.*\.(h|cpp)$'
+      # The comment check: a head comment on every file, a doc block on every reachable callable of a header and on
+      # every long function of a source. It reads the staged files of the enabled entries
+      # (analysis/readability/enabled.py): the whole of include/ and src/, the programs, the protocol cores, the clean
+      # programs and the example backends. A test is not checked. Seconds per file (libclang). It needs the system
+      # python3 with the clang binding of the distribution.
+      - id: comment-check
+        name: comment check
+        language: system
+        entry: python3 analysis/readability/check_comments.py
+        files: '^(include|src|examples)/.*\.(h|cpp)$'
+        # One invocation: left to itself pre-commit splits the files across one invocation per core, and each opens a
+        # pool of its own.
+        require_serial: true
+      # The exception map's check: every throw of the library is a typed error with a code, and
+      # docs/internal/internals/exceptions.md equals what `analysis/exceptions/census.py --generate` writes.
+      - id: exception-map
+        name: exception-map check
+        language: system
+        entry: python3 analysis/exceptions/check_map.py
+        pass_filenames: false
+        files: '^(include|src)/.*\.(h|cpp)$|^docs/internal/internals/exceptions\.md$|^analysis/exceptions/'
+      # The prose check: the mechanical tells of machine-written prose in comments, doc blocks and pages. It refuses
+      # dashes as punctuation, references to the history of the overhaul, sentences over thirty words, nested
+      # parentheses and possessive chains. It also refuses a malformed throws tag, a run of `///` lines and a line
+      # number in a page. A finding in an enforced entry fails (analysis/readability/hygiene_scope.py); the rest it
+      # reports. Milliseconds per file.
+      - id: prose-check
+        name: prose check
+        language: system
+        entry: python3 analysis/readability/check_prose.py
+        files: '\.(h|cpp|c|py|yaml|yml|sh|md|cmake|txt|toml)$|^justfile$|(^|/)\.(clang-tidy|clang-format|editorconfig)$|^cloudlab/presets/.*\.json$'
+        exclude: '^(analysis/loc/programs/|analysis/loc/loc\.txt$|analysis/readability/fixtures/|algos/|tests/unit/xdp/golden/)'
+      # The bit-operation check reads every integer shift, mask, xor, or, not and multiplication by an unlisted
+      # literal. Each carries a comment on its line or the line above, or sits in a documented function. It is a
+      # libclang pass: a text match cannot tell a shift from a stream insertion. A finding in an enforced entry fails
+      # (hygiene_scope.py); the rest it reports. Seconds per file.
+      - id: bit-op-check
+        name: bit-operation check
+        language: system
+        entry: python3 analysis/readability/check_bit_ops.py
+        files: '^(include|src|examples|tests)/.*\.(h|cpp)$'
+        # One invocation, for the same reason: a parse holds 240 to 350 MB, and one pool of four workers per core
+        # fills the host.
+        require_serial: true
+        exclude: '^analysis/readability/fixtures/'
+      # The paragraph check: a function body keeps no more than 25 lines in a row without a blank line. A body
+      # reads as steps, and only a person knows where a step ends, so the formatter cannot do this. It is a libclang
+      # pass over the staged headers and sources. Seconds per file.
+      - id: paragraph-check
+        name: paragraph check
+        language: system
+        entry: python3 analysis/readability/check_paragraphs.py
+        files: '^(include|src|examples|tests)/.*\.(h|cpp|c)$'
+        # One invocation: a parse holds a few hundred megabytes, as the bit-operation check's does.
+        require_serial: true
+        exclude: '^(tests/unit/xdp/golden/|tests/install/)'
+      # The docs-path check: every path a prose page names exists. Milliseconds.
+      - id: docs-paths
+        name: docs-path check
+        language: system
+        entry: python3 analysis/docs/check_paths.py
+        pass_filenames: false
+        files: '\.md$'
+      # The lint, at the version pinned here. The wheel brings the binary, so a developer's machine and the workflow
+      # give one verdict. The runner lints the pushed sources that have a compile command (build/debug), in parallel.
+      # A file without one is skipped: a BPF program, the install consumer.
+      - id: clang-tidy
+        name: clang-tidy
+        language: python
+        additional_dependencies: ['clang-tidy==23.1.4']
+        entry: python analysis/readability/tidy.py
+        files: '^(src|examples|tests)/.*\.(c|cpp)$'
+        stages: [pre-push]
+        require_serial: true

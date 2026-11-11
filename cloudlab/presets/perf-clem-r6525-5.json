@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "perf-clem-r6525-5",
+  "description": "5-node CloudLab Clemson r6525, a node type whose availability varies. AMD EPYC 7543 (128 threads), 256 GB DRAM, Mellanox ConnectX-5 at 100 GbE. Its many cores and high line rate suit end-to-end consensus throughput experiments, where the host has the headroom to drive the NIC.",
+  "cluster_hint": "clemson.cloudlab.us",
+  "use_for": "thesis evaluation: peak throughput of Multi-Paxos and VR, latency-throughput curves, the performance ceiling of RoCE",
+  "params": {
+    "node_count": 5,
+    "hardware": "r6525",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 100000000,
+    "experiment_subnet_octet": 3,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

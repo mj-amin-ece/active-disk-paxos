@@ -1,0 +1,75 @@
+---
+# Preflight: verify every node's experiment-LAN link before running anything
+# that depends on it. Discovery waits for all peers, so a single node with a
+# dead link silently blocks the whole cluster. A NIC whose firmware sees no
+# cable in its cage is such a node: every discover binary then sits in its
+# receive, indistinguishable from "discovery is slow". This play turns that
+# failure mode into an immediate, attributable error.
+#
+# Checks, per node:
+#   1. An interface bears cluster_ip.
+#   2. That interface has carrier (L1 link up).
+#   3. Every peer's cluster_ip answers a 1-packet ping (catches switch/VLAN
+#      faults that local carrier cannot see).
+#
+# On a carrier failure the error message includes the transceiver-EEPROM
+# read and the NIC's kernel-log tail, enough for a CloudLab ticket.
+# A node failing here should be removed from the inventory (or fixed)
+# before prepare/deploy/build/discover are attempted.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Detect Linux interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Read link carrier
+      shell: "cat /sys/class/net/{{ iface_lookup.stdout | trim }}/carrier 2>/dev/null || echo 0"
+      register: carrier
+      changed_when: false
+
+    - name: Collect link diagnostics (only when carrier is down)
+      when: carrier.stdout | trim != '1'
+      shell: |
+        echo "--- ethtool:"; ethtool {{ iface_lookup.stdout | trim }} | grep -E 'Speed|Link' || true
+        echo "--- transceiver EEPROM (healthy = SFP/QSFP identifier, dead = EIO):"
+        ethtool -m {{ iface_lookup.stdout | trim }} 2>&1 | head -4
+        echo "--- kernel log:"; dmesg | grep -iE 'mlx5|{{ iface_lookup.stdout | trim }}' | tail -8 || true
+      register: link_diag
+      changed_when: false
+      failed_when: false
+
+    - name: Fail on dead experiment link
+      when: carrier.stdout | trim != '1'
+      fail:
+        msg: |
+          {{ inventory_hostname }} ({{ ansible_host }}): NO CARRIER on {{ iface_lookup.stdout | trim }} ({{ cluster_ip }}).
+          commpass discovery deadlocks the WHOLE cluster on one dead link: remove this node from the inventory or fix the link first.
+          {{ link_diag.stdout }}
+
+    - name: Ping every peer over the experiment LAN
+      shell: |
+        failed=""
+        {% for h in groups['all'] | community.general.version_sort %}
+        {% if h != inventory_hostname %}
+        ping -c1 -W1 {{ hostvars[h].cluster_ip }} >/dev/null 2>&1 || failed="$failed {{ h }}={{ hostvars[h].cluster_ip }}"
+        {% endif %}
+        {% endfor %}
+        echo "$failed"
+      register: ping_mesh
+      changed_when: false
+
+    - name: Fail on unreachable peers
+      when: ping_mesh.stdout | trim != ''
+      fail:
+        msg: >-
+          {{ inventory_hostname }} cannot reach {{ ping_mesh.stdout | trim }}
+          over the experiment LAN (local carrier is fine -- suspect the peer's
+          link, the switch, or the VLAN).

@@ -1,0 +1,137 @@
+#include "abd_message_core.h"
+#include "args.h"
+#include "backends/backend.h"
+#include "bench.h"
+#include "commpass.h"
+#include "fatal.h"
+#include "utils/error.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+
+/*
+ * abd_message: the register benchmark on the message plane only. Every node is a replica, the first <writers> peers
+ * write, the next <readers> read, the rest only serve. It runs the same load as `abd` and prints its `DSM-RESULT`
+ * line without the `fabric` field. The command line has no <mode> word: the plane is the binary's. The algorithm is
+ * from `abd_message_core.h`, the single-plane rendition of the canonical core. It shows
+ * `abd_message::AtomicRegister`. Run: `abd_message <iface> <udp|afxdp|rdma|auto> <writers> <readers> <ops> name=ip
+ * [name=ip ...]`. A writer or a reader prints `DSM-RESULT ... mode=message ...`.
+ */
+
+namespace {
+
+/** The positional words. */
+enum Word : int { IFACE = 1, BACKEND = 2, WRITERS = 3, READERS = 4, OPS = 5, PEERS = 6 };
+
+/** The usage text, printed after the program's name. */
+constexpr std::string_view USAGE = " <iface> <udp|afxdp|rdma|auto> <writers> <readers> <ops> name=ip [name=ip ...]\n";
+
+/** The command line, parsed and checked. */
+struct Config {
+  std::string iface;
+  std::string backend_token;
+  std::optional<commpass::backends::Kind> backend;
+  std::uint64_t writers{0};
+  std::uint64_t readers{0};
+  std::uint64_t ops{0};
+  commpass::Commpass::RemoteNodesList peers;
+};
+
+/** Parses the five positionals and the peers, then checks their shape. Throws `examples::args::Usage` on a bad command
+ * line. */
+Config parse(int argc, char **argv) {
+  if (argc < PEERS + 1) {
+    throw examples::args::Usage("missing words");
+  }
+
+  Config config;
+  config.iface = argv[IFACE];
+  config.backend_token = argv[BACKEND];
+  config.backend = examples::args::parse_backend(config.backend_token);
+  config.writers = examples::args::parse_count(argv[WRITERS], "writers");
+  config.readers = examples::args::parse_count(argv[READERS], "readers");
+  config.ops = examples::args::parse_count(argv[OPS], "ops");
+  config.peers = examples::args::parse_peers(examples::args::words_from(argc, argv, PEERS), 1);
+
+  if (config.writers + config.readers > config.peers.size()) {
+    throw examples::args::Usage("writers + readers must be within the " + std::to_string(config.peers.size())
+                                + " peers");
+  }
+  if (config.ops == 0) {
+    throw examples::args::Usage("ops must be >= 1");
+  }
+  return config;
+}
+
+}  // namespace
+
+/** Parses the command line, calls `init` and creates the register. The node's position in the peer list gives its
+ * role. A writer or a reader runs the measured loop, prints its result line and keeps serving. Any other node only
+ * serves. */
+int main(int argc, char **argv) {
+  // The example backends are registered before the first init.
+  examples::args::register_example_backends();
+  // Line-buffered record lines: the library leaves stdout alone.
+  (void) std::setvbuf(stdout, nullptr, _IOLBF, 0);
+
+  Config config;
+  try {
+    config = parse(argc, argv);
+  } catch (const examples::args::Usage &error) {
+    std::cerr << error.what() << "\nusage: " << argv[0] << USAGE;
+    return 1;
+  }
+
+  try {
+    commpass::Commpass instance =
+        commpass::Commpass::init(config.iface, config.peers, commpass::Commpass::Options{.backend = config.backend});
+    // Every node creates the register: the replica set is the whole cluster. The id is the name's hash, so the name
+    // must match everywhere.
+    abd_message::AtomicRegister<std::uint16_t> reg(instance, "bench");
+
+    // Roles come from the position in the peer list, which is identical on every node (it is the argv list the harness
+    // passes to all of them).
+    const std::string my_name = instance.local_system().name();
+    std::size_t my_index = 0;
+    try {
+      my_index = examples::args::index_of(config.peers, my_name);
+    } catch (const examples::args::Usage &) {
+      std::cerr << my_name << ": not in the peer list\n";
+      return 1;
+    }
+    const bool is_writer = my_index < config.writers;
+    const bool is_reader = !is_writer && my_index < config.writers + config.readers;
+
+    if (!is_writer && !is_reader) {
+      instance.run();  // pure replica: serve forever (reaped by the harness)
+    }
+
+    std::this_thread::sleep_for(bench::PEER_SETTLE);  // let peers reach their loops
+    bench::Measured measured = bench::single_register_loop(reg, is_writer, config.ops);
+    // The loop keeps serving while the samples are sorted.
+    bench::sort_served(measured.latencies_us, [&instance] { (void) instance.step(std::chrono::milliseconds(1)); });
+
+    std::cout << "DSM-RESULT role=" << (is_writer ? 'w' : 'r') << " node=" << my_name
+              << " backend=" << config.backend_token << " mode=message"
+              << " ops=" << config.ops << " fast_reads=" << reg.fast_reads();
+    bench::print_rate(std::cout, config.ops, measured.seconds);
+    bench::print_percentiles(std::cout, "", measured.latencies_us);
+    // This process never exits on its own (it serves forever below), so the harness only sees the line if it is flushed
+    // here.
+    std::cout << '\n' << std::flush;
+
+    // Keep serving as a passive replica until the harness reaps us: the nodes still measuring need this node's quorum
+    // votes. `run()` dispatches the full routine chain (the engine's replica routine included) and issues no client
+    // operations of its own. A loop of deadline-bounded reads would instead fire back-to-back ABD rounds at network
+    // speed and contaminate their latencies.
+    instance.run();
+  } catch (const std::exception &error) {
+    return examples::fatal(error);
+  }
+}

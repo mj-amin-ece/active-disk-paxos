@@ -1,0 +1,38 @@
+---
+# Default ansible inventory for commpass on CloudLab.
+#
+# Do not edit by hand. Generate it from a CloudLab experiment manifest with
+# `just inventory <preset>` (from the repo root). The underlying console
+# script is:
+#
+#     `cd cloudlab && uv run commpass-cloudlab inventory \`
+#     `    --preset   presets/<preset>.json \`
+#     `    --manifest manifests/<preset>.manifest.xml \`
+#     `    --output   ../ansible/inventories/<preset>.yaml`
+#
+# Then pass ANSIBLE_INVENTORY=inventories/<preset>.yaml to ansible-playbook,
+# or use the `just prepare|deploy|build|discover|bootstrap <preset>` recipes
+# which set it for you.
+#
+# Convention: base_dir is /local/commpass on every node (CloudLab's
+# per-node fast-disk mountpoint, world-writable after chmod). The
+# cluster_interface "if-experimental" matches the interface name the
+# parameterized cloudlab/profile.py assigns to each node.
+
+all:
+  hosts:
+    node1:
+      ansible_host: FILL_ME_IN
+      cluster_ip:   "FILL_ME_IN"
+    node2:
+      ansible_host: FILL_ME_IN
+      cluster_ip:   "FILL_ME_IN"
+    node3:
+      ansible_host: FILL_ME_IN
+      cluster_ip:   "FILL_ME_IN"
+
+  vars:
+    ansible_user:      FILL_ME_IN
+    base_dir:          "/local/commpass"
+    cluster_interface: "if-experimental"
+    build_preset:      release

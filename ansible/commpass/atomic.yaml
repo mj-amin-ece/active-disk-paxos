@@ -1,0 +1,44 @@
+---
+# Two-node smoke test of the one-sided atomics: examples/atomic takes the
+# SAME peer list on both nodes; the role is the node's position in it.
+- hosts: all
+  become: true
+  vars:
+    pair: "{{ (groups['all'] | sort)[:2] }}"
+    # true: assert the initiator's ATOMIC-INFLIGHT line says ok=1 (four
+    # one-sided reads posted to one target at once).
+    inflight: false
+  tasks:
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in pair
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Run examples/atomic on the pair
+      when: inventory_hostname in pair
+      command:
+        chdir: "{{ base_dir }}"
+        cmd: >-
+            ./build/{{ build_preset }}/examples/atomic
+            {{ iface_lookup.stdout | trim }}
+            {% for h in pair %}{{ h }}={{ hostvars[h].cluster_ip }} {% endfor %}
+      async: 120
+      poll: 5
+      register: atomic_out
+
+    - name: Show output
+      when: inventory_hostname in pair
+      debug:
+        var: atomic_out.stdout_lines
+
+    - name: Assert the four-in-flight phase passed on the initiator (inflight=true)
+      when: inventory_hostname == pair[1] and (inflight | bool)
+      assert:
+        that:
+          - atomic_out.stdout_lines | select('match', '^ATOMIC-INFLIGHT .* ok=1$') | list | length == 1
+        fail_msg: "the initiator printed no 'ATOMIC-INFLIGHT ... ok=1' line (four one-sided reads in flight to one target)"

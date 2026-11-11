@@ -1,0 +1,37 @@
+---
+# Clone the Electrode source onto every node.
+#
+# We git-clone (rather than rsync a local tree) so the nodes pull the upstream
+# artifact directly; the per-cluster codegen (config.txt, CLUSTER_SIZE, eths[])
+# is applied to this clone by configure.yaml afterwards.
+#
+# Variables:
+# - electrode_repo: git URL (default upstream Electrode-NSDI23/Electrode).
+# - electrode_ref: branch/tag/commit (default: repo default branch).
+# - electrode_base_dir: clone destination (default /local/electrode).
+
+- hosts: all
+  become: true
+  vars:
+    electrode_repo: "https://github.com/Electrode-NSDI23/Electrode.git"
+    electrode_ref: ""
+    electrode_base_dir: "/local/electrode"
+  tasks:
+    - name: Ensure clone parent exists
+      file:
+        path: "{{ electrode_base_dir | dirname }}"
+        state: directory
+        mode: '0755'
+
+    - name: Make /local world-writable (CloudLab fast disk)
+      file:
+        path: "{{ electrode_base_dir | dirname }}"
+        mode: '0777'
+      when: electrode_base_dir | dirname == '/local'
+
+    - name: Clone {{ electrode_repo }}
+      git:
+        repo: "{{ electrode_repo }}"
+        version: "{{ electrode_ref | default(omit, true) }}"
+        dest: "{{ electrode_base_dir }}"
+        force: yes

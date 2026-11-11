@@ -1,0 +1,79 @@
+---
+- name: Load the stock record
+  ansible.builtin.slurp:
+    src: "{{ nic_tuning_record }}"
+  register: nic_tuning_record_raw
+
+- name: Parse it
+  ansible.builtin.set_fact:
+    nic_tuning_stock: "{{ nic_tuning_record_raw.content | b64decode | from_json }}"
+
+- name: Restore socket/backlog sysctls (default)
+  ansible.builtin.shell: |
+    sysctl -w net.core.rmem_max={{ nic_tuning_stock.rmem_max }}
+    sysctl -w net.core.wmem_max={{ nic_tuning_stock.wmem_max }}
+    sysctl -w net.core.rmem_default={{ nic_tuning_stock.rmem_default }}
+    sysctl -w net.core.wmem_default={{ nic_tuning_stock.wmem_default }}
+    sysctl -w net.core.netdev_max_backlog={{ nic_tuning_stock.netdev_max_backlog }}
+  changed_when: false
+
+- name: Restore the MTU (default)
+  ansible.builtin.command: ip link set {{ nic_tuning_iface }} mtu {{ nic_tuning_stock.mtu }} up
+  changed_when: false
+
+# Only the fields the record holds as the NIC reported them. An "n/a" and an
+# empty string are not values, and one of them in the request makes ethtool
+# reject it whole.
+- name: Restore interrupt coalescing (default; the usecs and frames the NIC reported)
+  ansible.builtin.command: >-
+    ethtool -C {{ nic_tuning_iface }}
+    {% for f in ['rx_usecs', 'rx_frames', 'tx_usecs', 'tx_frames'] %}{% if (nic_tuning_stock[f] | string) not in ['', 'n/a', 'None'] %}{{ f | replace('_', '-') }} {{ nic_tuning_stock[f] }} {% endif %}{% endfor %}
+  changed_when: false
+  failed_when: false
+  when: >-
+    ['rx_usecs', 'rx_frames', 'tx_usecs', 'tx_frames'] | map('extract', nic_tuning_stock) | map('string') | reject('in', ['', 'n/a', 'None']) | list | length > 0
+
+- name: Restore adaptive coalescing (default; the switches the NIC reported)
+  ansible.builtin.command: >-
+    ethtool -C {{ nic_tuning_iface }}
+    {% if (nic_tuning_stock.adaptive_rx | string) not in ['', 'n/a', 'None'] %}adaptive-rx {{ nic_tuning_stock.adaptive_rx }} {% endif %}
+    {% if (nic_tuning_stock.adaptive_tx | string) not in ['', 'n/a', 'None'] %}adaptive-tx {{ nic_tuning_stock.adaptive_tx }}{% endif %}
+  changed_when: false
+  failed_when: false
+  when: >-
+    (nic_tuning_stock.adaptive_rx | string) not in ['', 'n/a', 'None'] or (nic_tuning_stock.adaptive_tx | string) not in ['', 'n/a', 'None']
+
+- name: Restore the combined channel count (default, NICs with combined channels)
+  ansible.builtin.command: ethtool -L {{ nic_tuning_iface }} combined {{ nic_tuning_stock.combined }}
+  changed_when: false
+  failed_when: false
+  when: (nic_tuning_stock.combined | int) > 0
+
+- name: Restore the rx/tx channel counts (default, NICs without combined channels)
+  ansible.builtin.command: ethtool -L {{ nic_tuning_iface }} rx {{ nic_tuning_stock.rx }} tx {{ nic_tuning_stock.tx }}
+  changed_when: false
+  failed_when: false
+  when: (nic_tuning_stock.combined | int) == 0 and (nic_tuning_stock.rx | int) > 0
+
+- name: Start irqbalance again (default, when it was active)
+  ansible.builtin.systemd:
+    name: irqbalance
+    state: started
+  failed_when: false
+  when: nic_tuning_stock.irqbalance_active == 'active'
+
+- name: Restore the NIC IRQ affinities (default)
+  ansible.builtin.shell: |
+    {% for irq, cpus in nic_tuning_stock.irq_affinity.items() %}
+    echo '{{ cpus }}' > /proc/irq/{{ irq }}/smp_affinity_list 2>/dev/null || true
+    {% endfor %}
+    true
+  changed_when: false
+
+- name: Restore the CPU governor (default)
+  ansible.builtin.shell: |
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+      echo {{ nic_tuning_stock.governor }} > "$g" 2>/dev/null || true
+    done
+  changed_when: false
+  when: nic_tuning_stock.governor != 'none'

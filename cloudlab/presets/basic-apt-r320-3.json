@@ -1,0 +1,17 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "basic-apt-r320-3",
+  "description": "Smoke-test cluster: 3 r320 nodes on APT (apt.emulab.net), Mellanox ConnectX-3 (`mlx4_0`) on InfiniBand. It matches the manual profile the project started with.",
+  "cluster_hint": "apt.emulab.net",
+  "use_for": "development, smoke tests, basic RDMA correctness experiments",
+  "params": {
+    "node_count": 3,
+    "hardware": "r320",
+    "os_image": "urn:publicid:IDN+apt.emulab.net+image+xdp-bypass23-PG0//swarm-kv-24.04",
+    "link_speed_kbps": 0,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev"
+  }
+}

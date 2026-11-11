@@ -1,0 +1,14 @@
+---
+# Full Electrode provisioning, in order:
+# - prepare: kernel 5.8.0 + build deps.
+# - fetch: git clone the source.
+# - configure: NIC tuning + config.txt + CLUSTER_SIZE/eths[] codegen.
+# - build: kernel-src + eBPF handler + replica/client.
+#
+# The configure step runs before build so the codegen lands before `make`. Pass
+# `-e electrode_f=<n>` to select the replica count (default 1).
+
+- import_playbook: prepare.yaml
+- import_playbook: fetch.yaml
+- import_playbook: configure.yaml
+- import_playbook: build.yaml

@@ -1,0 +1,7 @@
+# A fixture of the prose check: a YAML comment -- with a dash (offload readiness, phase 5).
+- hosts: all
+  vars:
+    flags: "--execute-replicas -- not a comment"
+  tasks:
+    - name: A task -- its name is not a comment
+      shell: echo "x -- y"

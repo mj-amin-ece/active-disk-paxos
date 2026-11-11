@@ -1,0 +1,19 @@
+{
+  "$schema": "../../preset.schema.json",
+  "name": "xl170-12",
+  "description": "12-node CloudLab Utah xl170: Intel Xeon E5-2640 v4, ConnectX-4 Lx at 25 GbE, RoCE, native XDP with AF_XDP zero-copy. It ran the gap-filling campaign of the detectors in four 3-node groups. Two groups were untuned (stock boots, offsets 0 and 3) and two were tuned (the shield and `isolcpus`, offsets 6 and 9). They ran the cells that the originals-against-rebuilds plot of the paper lacked. Those were the all-to-all multicast probe (the `fide_mcast_fp` flag set of `examples/fd`) on UDP and AF_XDP at heartbeat 10, and the busy-read pull at heartbeat 10. They also ran the rest of the `fide_mcast_fp` family.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "detector gap-fill: the all-to-all multicast probe (the `fide_mcast_fp` flag set of `examples/fd`) and the busy-read pull, tuned and untuned",
+  "served": "The thesis's detector grid on twelve nodes.",
+  "params": {
+    "node_count": 12,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dsm",
+    "build_preset": "release"
+  }
+}

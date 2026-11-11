@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "dpu-powder-d760hgpu-2",
+  "description": "2-node Powder d760-hgpu. Powder has 2 of these nodes and they are often both taken: the type is extremely scarce. Intel Xeon Gold 6548N (128 threads), 512 GB DRAM, an Intel E810-XXVDA4 and a Mellanox BlueField-3 ConnectX-7 at 25/100 GbE, an H100 NVL GPU. Reserve it for the headline DPU demo, where the capabilities of the BlueField-3 matter. The everyday DPU preset is `dpu-clem-r7525-3`.",
+  "cluster_hint": "powder",
+  "use_for": "headline DPU experiments only: BlueField-3 + ConnectX-7, when availability allows",
+  "params": {
+    "node_count": 2,
+    "hardware": "d760-hgpu",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 100000000,
+    "experiment_subnet_octet": 7,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

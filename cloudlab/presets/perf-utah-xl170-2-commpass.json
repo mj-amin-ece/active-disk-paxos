@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "perf-utah-xl170-2-commpass",
+  "description": "2-node CloudLab Utah xl170 with the hardware of `perf-utah-xl170-10-commpass`: Intel Xeon E5-2640 v4, ConnectX-4 Lx at 25 GbE. It is the minimal pair for the Ukharon false-positive-rate sweep, where only one monitored link matters. Each node monitors the other: a 2-node ring.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "Ukharon false-positive-rate sweep (the `ukharon_fp` and `ukharon_fp_timeout` flag sets of `examples/fd`): false positives per minute against the timeout on one heartbeat link",
+  "params": {
+    "node_count": 2,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "main",
+    "build_preset": "release"
+  }
+}

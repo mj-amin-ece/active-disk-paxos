@@ -1,0 +1,78 @@
+---
+- name: Raise socket/backlog sysctls (tuned)
+  ansible.builtin.shell: |
+    sysctl -w net.core.rmem_max=134217728
+    sysctl -w net.core.wmem_max=134217728
+    sysctl -w net.core.rmem_default=33554432
+    sysctl -w net.core.wmem_default=33554432
+    sysctl -w net.core.netdev_max_backlog=300000
+  changed_when: false
+
+- name: Set the MTU (tuned)
+  ansible.builtin.command: ip link set {{ nic_tuning_iface }} mtu {{ nic_tuning_mtu }} up
+  changed_when: false
+
+# Two commands, not one: ethtool rejects a request whole when the NIC lacks one
+# of its parameters (mlx4 has no adaptive-rx, virtio_net no adaptive-tx). A
+# single command with everything would apply nothing.
+- name: Disable interrupt coalescing (tuned), the usecs and frames
+  ansible.builtin.command: ethtool -C {{ nic_tuning_iface }} rx-usecs 0 rx-frames 1 tx-usecs 0 tx-frames 1
+  changed_when: false
+  failed_when: false   # a NIC without coalescing information gives an error, not a state
+
+- name: Disable adaptive coalescing (tuned)
+  ansible.builtin.command: ethtool -C {{ nic_tuning_iface }} adaptive-rx off adaptive-tx off
+  changed_when: false
+  failed_when: false
+
+- name: Single combined channel (tuned, single)
+  ansible.builtin.command: ethtool -L {{ nic_tuning_iface }} combined 1
+  changed_when: false
+  failed_when: false   # ethtool errors when the value is already set, and on a NIC without channels
+  when: nic_tuning_queues == 'single'
+
+- name: Single rx/tx channel fallback for NICs without combined channels (tuned, single)
+  ansible.builtin.command: ethtool -L {{ nic_tuning_iface }} rx 1 tx 1
+  changed_when: false
+  failed_when: false
+  when: nic_tuning_queues == 'single'
+
+- name: Up to sixteen combined channels (tuned, spread)
+  ansible.builtin.shell: |
+    MAX=$(ethtool -l {{ nic_tuning_iface }} | awk '/Combined/{print $2; exit}')
+    ethtool -L {{ nic_tuning_iface }} combined "$(( MAX < 16 ? MAX : 16 ))"
+  changed_when: false
+  failed_when: false
+  when: nic_tuning_queues == 'spread'
+
+- name: Stop irqbalance (tuned)
+  ansible.builtin.systemd:
+    name: irqbalance
+    state: stopped
+  failed_when: false
+
+# The host's default while nothing runs. A commpass instance with `SystemConfiguration::queues` moves the
+# interrupt of that one queue to the core of its loop for its life and puts it back.
+- name: Pin every NIC IRQ to CPU 0 (tuned, single)
+  ansible.builtin.shell: |
+    for IRQ in /sys/class/net/{{ nic_tuning_iface }}/device/msi_irqs/*; do
+      echo 0 > /proc/irq/$(basename "$IRQ")/smp_affinity_list 2>/dev/null || true
+    done
+  changed_when: false
+  when: nic_tuning_queues == 'single'
+
+- name: Spread the NIC IRQs round-robin over sixteen cores (tuned, spread)
+  ansible.builtin.shell: |
+    i=0
+    for IRQ in /sys/class/net/{{ nic_tuning_iface }}/device/msi_irqs/*; do
+      echo $((i % 16)) > /proc/irq/$(basename "$IRQ")/smp_affinity_list 2>/dev/null || true; i=$((i+1))
+    done
+  changed_when: false
+  when: nic_tuning_queues == 'spread'
+
+- name: Set the CPU governor to performance (tuned)
+  ansible.builtin.shell: |
+    for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+      echo performance > "$g" 2>/dev/null || true
+    done
+  changed_when: false

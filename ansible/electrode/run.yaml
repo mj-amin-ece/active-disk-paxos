@@ -1,0 +1,271 @@
+---
+# Run one Electrode experiment end-to-end and capture the client's result.
+#
+# Lifecycle (from the Electrode source):
+# - fast: attaches the XDP + TC eBPF programs, then blocks in add_interrupt().
+#   On SIGINT it cleanly detaches everything. Started in the background on
+#   each replica.
+# - replica: a libevent server (transport.Run); runs until killed. Started in
+#   the background on each replica, pinned to core 1.
+# - client: sends electrode_n requests, dumps latency/throughput, exits. Run
+#   on the client node; its output is captured + shown.
+#
+# The play pre-cleans any stale handler/replica (so it is re-runnable), then
+# tears down at the end. The teardown SIGKILLs the handler and leaves its
+# programs attached; the pre-clean of the next run detaches them.
+#
+# Vars (all -e-overridable):
+# - electrode_f: replicas = first 2f+1 hosts (default 1).
+# - electrode_clients: client nodes = the next electrode_clients hosts
+#   (default 1). Each runs the unmodified bench/client (clients are not in
+#   config.txt; replicas reply to the packet source), so multi-node load needs
+#   no Electrode source change. Aggregate throughput = sum over nodes.
+# - electrode_n: request count per client thread (default 100000).
+# - electrode_threads: client threads per node, -t (default 1).
+# - electrode_warmup: client warmup seconds, -w (default 0 = omit).
+# - electrode_base_dir: clone location (default /local/electrode).
+
+- name: Assign replica/client roles
+  hosts: all
+  gather_facts: false
+  vars:
+    electrode_f: 1
+    electrode_clients: 1
+  tasks:
+    - name: Assert the inventory has enough hosts for 2f+1 replicas + clients
+      run_once: true
+      assert:
+        that: (groups['all'] | length) >= (2 * (electrode_f | int) + 1 + (electrode_clients | int))
+        fail_msg: >-
+          need {{ 2 * (electrode_f | int) + 1 + (electrode_clients | int) }} hosts
+          (2f+1 replicas + {{ electrode_clients }} clients), inventory has
+          {{ groups['all'] | length }}
+    - set_fact:
+        replica_hosts: "{{ (groups['all'] | sort)[0:(2 * (electrode_f | int) + 1)] }}"
+        client_host: "{{ (groups['all'] | sort)[2 * (electrode_f | int) + 1] }}"
+        client_hosts: "{{ (groups['all'] | sort)[(2 * (electrode_f | int) + 1):(2 * (electrode_f | int) + 1 + (electrode_clients | int))] }}"
+
+- name: Detect the experimental interface
+  hosts: all
+  gather_facts: false
+  tasks:
+    - name: Detect interface bearing cluster_ip
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+    - set_fact:
+        electrode_iface: "{{ iface_lookup.stdout | trim }}"
+
+- name: Start the eBPF handler + replica servers
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    electrode_base_dir: /local/electrode
+    electrode_accelerated: true
+  tasks:
+    # The handler is killed by exact process name (pkill -x fast). It is started
+    # as `./fast <iface>`, so its argv does not contain "xdp-handler/fast" and a
+    # `pkill -f xdp-handler/fast` never matches. Handlers then pile up, conflict
+    # and wedge a run. The -x flag matches the name "fast" exactly and cannot
+    # self-match this shell. The replica still uses the [b] bracket self-exclude
+    # with -f (its argv does contain "bench/replica").
+    # Five phases follow. Apostrophes in comments break ansible argument
+    # splitting when combined with the single-quoted shell patterns below, so
+    # the comments use only contraction-free wording.
+    # - Phase 1: graceful stop, SIGINT to fast and SIGTERM to the replica.
+    # - Phase 2: SIGKILL fallback for both fast and replica. A replica can
+    #   ignore SIGTERM at c>=2 and keep the UDP port bound. The next replica
+    #   then silently fails to bind and the clients warm up forever.
+    # - Phase 3: detach native and generic XDP (a leftover generic attach
+    #   blocks the new native attach silently).
+    # - Phase 4: wipe every pinned object under /sys/fs/bpf, not just the four
+    #   named maps (libbpf can pin auxiliaries the play does not track).
+    # - Phase 5: verify (with retry) and fail loudly so the grid surfaces dirty
+    #   state instead of hanging silently.
+    - name: Pre-clean stale handler/replica and detach any leftover eBPF
+      when: inventory_hostname in replica_hosts
+      shell: |
+        pkill -INT -x fast 2>/dev/null || true
+        pkill -f '[b]ench/replica' 2>/dev/null || true
+        sleep 1
+        pkill -9 -x fast 2>/dev/null || true
+        pkill -9 -f '[b]ench/replica' 2>/dev/null || true
+        sleep 1
+        ip link set dev {{ electrode_iface }} xdp off 2>/dev/null || true
+        ip link set dev {{ electrode_iface }} xdpgeneric off 2>/dev/null || true
+        tc qdisc del dev {{ electrode_iface }} clsact 2>/dev/null || true
+        rm -rf /sys/fs/bpf/* 2>/dev/null || true
+        for i in 1 2 3 4 5; do
+          alive_fast=$(pgrep -x fast 2>/dev/null | wc -l)
+          alive_repl=$(pgrep -f '[b]ench/replica' 2>/dev/null | wc -l)
+          xdp_left=$(ip -d link show dev {{ electrode_iface }} 2>/dev/null | grep -c -E 'prog/xdp')
+          [ "$alive_fast" = 0 ] && [ "$alive_repl" = 0 ] && [ "$xdp_left" = 0 ] && break
+          sleep 1
+        done
+        if [ "$alive_fast" != 0 ] || [ "$alive_repl" != 0 ] || [ "$xdp_left" != 0 ]; then
+          echo "pre-clean FAILED: fast=$alive_fast replica=$alive_repl xdp=$xdp_left" >&2
+          exit 2
+        fi
+      changed_when: false
+
+    # stdbuf -oL: fast/replica use printf; redirected to a file, stdout is
+    # block-buffered, so messages never reach the log while the process blocks.
+    # Line-buffering makes the log usable (and the readiness check below work).
+    # With electrode_accelerated=false the eBPF handler is skipped entirely. The
+    # replicas then run as vanilla SpecPaxos Multi-Paxos over the kernel UDP
+    # stack: the "Multi-Paxos" baseline of the paper (vs "+Electrode"). The eBPF
+    # accelerates transparently, so the replica binary is identical either way.
+    - name: Start the eBPF handler (fast) in the background
+      when: inventory_hostname in replica_hosts and (electrode_accelerated | bool)
+      shell: |
+        cd {{ electrode_base_dir }}/xdp-handler
+        setsid nohup stdbuf -oL -eL ./fast {{ electrode_iface }} > /tmp/electrode-fast.log 2>&1 &
+      changed_when: true
+
+    - name: Wait for the handler to attach (XDP + TC)
+      when: inventory_hostname in replica_hosts and (electrode_accelerated | bool)
+      wait_for:
+        path: /tmp/electrode-fast.log
+        search_regex: "attached to TC"
+        timeout: 30
+
+    - name: Start the replica server in the background (pinned to core 1)
+      when: inventory_hostname in replica_hosts
+      shell: |
+        cd {{ electrode_base_dir }}
+        setsid nohup stdbuf -oL -eL taskset -c 1 ./bench/replica -c config.txt -m vr -i {{ replica_hosts.index(inventory_hostname) }} > /tmp/electrode-replica.log 2>&1 &
+      changed_when: true
+
+    - name: Give the replicas a moment to come up / elect a leader
+      run_once: true
+      pause:
+        seconds: 5
+
+- name: Run the benchmark client
+  hosts: all
+  gather_facts: false
+  vars:
+    electrode_base_dir: /local/electrode
+    electrode_n: 100000
+    electrode_threads: 1
+    electrode_warmup: 0
+    electrode_accelerated: true
+    electrode_clients: 1
+    results_file: ""
+  tasks:
+    # CPU sampling: snapshot the per-cpu /proc/stat counters on every replica +
+    # the client immediately before and after the client workload. The Python
+    # parser turns the before/after deltas into per-node and per-core busy%.
+    # Because tasks within a play are ordered, the replicas' before->after
+    # brackets exactly the client run (they are serving in the background then).
+    - name: Snapshot CPU counters before the run
+      when: inventory_hostname in replica_hosts or inventory_hostname in client_hosts
+      shell: "grep '^cpu' /proc/stat"
+      register: cpu_before
+      changed_when: false
+
+    # `timeout` bounds a hung client (the Electrode client has no watchdog of
+    # its own). On timeout (rc 124) failed_when:false lets the play continue to
+    # the CPU-after snapshot, result-save, and teardown; the missing client
+    # output just means the parser skips this point (re-runnable).
+    # With electrode_clients > 1 this runs concurrently on every client node
+    # (ansible executes a task across hosts in parallel).
+    - name: Run the clients
+      when: inventory_hostname in client_hosts
+      shell:
+        chdir: "{{ electrode_base_dir }}"
+        cmd: >-
+            timeout {{ electrode_run_timeout | default(150) }}
+            ./bench/client -c config.txt -m vr -n {{ electrode_n }} -t {{ electrode_threads }}
+            {% if (electrode_warmup | int) > 0 %}-w {{ electrode_warmup }}{% endif %}
+      register: client_out
+      changed_when: false
+      failed_when: false
+
+    - name: Snapshot CPU counters after the run
+      when: inventory_hostname in replica_hosts or inventory_hostname in client_hosts
+      shell: "grep '^cpu' /proc/stat"
+      register: cpu_after
+      changed_when: false
+
+    - name: Show each client's result (latency + throughput)
+      when: inventory_hostname in client_hosts
+      debug:
+        msg: "{{ client_out.stdout_lines + client_out.stderr_lines }}"
+
+    # Collect each node's before/after CPU snapshots into two dicts (robust
+    # combine-loop idiom), then save one machine-readable JSON record to the
+    # controller (un-wrapped, unlike the debug display above). The Python parser
+    # reads these files and computes busy% from the /proc/stat deltas.
+    - name: Build CPU-before map
+      run_once: true
+      set_fact:
+        cpu_before_map: "{{ cpu_before_map | default({}) | combine({item: hostvars[item].cpu_before.stdout}) }}"
+      loop: "{{ replica_hosts + client_hosts }}"
+
+    - name: Build CPU-after map
+      run_once: true
+      set_fact:
+        cpu_after_map: "{{ cpu_after_map | default({}) | combine({item: hostvars[item].cpu_after.stdout}) }}"
+      loop: "{{ replica_hosts + client_hosts }}"
+
+    - name: Build client stdout/stderr maps
+      run_once: true
+      set_fact:
+        client_stdout_map: "{{ client_stdout_map | default({}) | combine({item: hostvars[item].client_out.stdout_lines}) }}"
+        client_stderr_map: "{{ client_stderr_map | default({}) | combine({item: hostvars[item].client_out.stderr_lines}) }}"
+      loop: "{{ client_hosts }}"
+
+    # client_host/client_stdout/client_stderr stay (first client) so older
+    # tooling that reads the single-client shape keeps working; the *_map
+    # fields carry every client node.
+    - name: Save the result record to the controller
+      when: results_file | length > 0
+      run_once: true
+      delegate_to: localhost
+      copy:
+        dest: "{{ results_file }}"
+        content: "{{ {
+          'system': 'electrode',
+          'variant': (electrode_accelerated | bool) | ternary('accelerated', 'baseline'),
+          'f': (electrode_f | int),
+          'replicas': (2 * (electrode_f | int) + 1),
+          'load': (electrode_threads | int),
+          'clients': (electrode_clients | int),
+          'requests': (electrode_n | int),
+          'client_host': client_hosts[0],
+          'client_hosts': client_hosts,
+          'replica_hosts': replica_hosts,
+          'client_stdout': client_stdout_map[client_hosts[0]],
+          'client_stderr': client_stderr_map[client_hosts[0]],
+          'client_stdouts': client_stdout_map,
+          'client_stderrs': client_stderr_map,
+          'cpu_before': cpu_before_map,
+          'cpu_after': cpu_after_map
+          } | to_nice_json }}"
+
+- name: Tear down
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    electrode_base_dir: /local/electrode
+  tasks:
+    # Do NOT SIGINT the handler here. Its clean eBPF detach (removing XDP+TC)
+    # runs right after a high-fan-out f>=2 run and hangs mlx5, the same failure
+    # as a forced XDP-off under load in commpass. SIGKILL it instead, leaving
+    # the programs attached but idle. The pre-clean of the next run detaches
+    # them when the interface is quiescent: an idle `ip link xdp off` or
+    # `tc qdisc del` is safe, only a detach under load wedges. The pre-clean
+    # also removes the pins.
+    - name: Stop the replica and the handler (no under-load eBPF detach)
+      when: inventory_hostname in replica_hosts
+      shell: |
+        pkill -f '[b]ench/replica' 2>/dev/null || true
+        pkill -9 -x fast 2>/dev/null || true
+      changed_when: false

@@ -1,0 +1,18 @@
+{
+  "$schema": "../preset.schema.json",
+  "name": "xl170-cleanup-4",
+  "description": "4-node CloudLab Utah xl170: Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx at 25 GbE, RoCE v2, native XDP with AF_XDP zero-copy. It is a hardware tier of the scenario matrix. It covers AF_XDP as the paper measured it, hardware multicast, RDMA over RoCE, and the isolation and timer policies at real timing. It also covers the detector and replication classes of the paper at f=1.",
+  "cluster_hint": "utah.cloudlab.us",
+  "use_for": "hardware tier of the scenario matrix: the baseline and every cell the VM cannot run (AF_XDP zero-copy, RoCE multicast)",
+  "params": {
+    "node_count": 4,
+    "hardware": "xl170",
+    "os_image": "urn:publicid:IDN+emulab.net+image+emulab-ops//UBUNTU24-64-STD",
+    "link_speed_kbps": 25000000,
+    "experiment_subnet_octet": 1,
+    "auto_bootstrap": false,
+    "commpass_repo": "https://github.com/swystems/commpass.git",
+    "commpass_branch": "dev",
+    "build_preset": "release"
+  }
+}

@@ -1,0 +1,22 @@
+# Runs `just check` on every pull request: a branch runs it when its pull request
+# opens, and again at each push to it.
+name: check
+on: [pull_request]
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++-13 cmake ninja-build libfmt-dev libbpf-dev libxdp-dev libibverbs-dev libcgroup-dev pkg-config clang gcc-multilib python3-clang python3-pytest clang-tidy clang-format mold just python3-pip pipx
+          pipx install uv
+          pipx install pre-commit
+          # mkdocs and the Material theme come from the docs' requirements (one
+          # environment: a pipx-isolated mkdocs would not see the theme).
+          pip install --break-system-packages -r docs/internal/requirements.txt
+      - name: just setup
+        run: just setup
+      - name: just check
+        run: just check
