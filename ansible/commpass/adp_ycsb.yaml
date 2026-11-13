@@ -66,12 +66,12 @@
     binary: adp_ycsb
     backend: udp
     get_pct: 50
-    registers: 64
+    registers: 1024
     dist: uniform
     reads: ranked
     outstanding: 1
-    ops: 20000
-    warmup: 2000
+    ops: 50000
+    warmup: 5000
     payload: 16
     servers: 3
     clients: 0

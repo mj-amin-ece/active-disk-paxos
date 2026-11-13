@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# The ablations of report/ (Local validation run): the release binary as it is, without the refresh, and without the
-# landing prediction. Each runs on n = 3 with the mix at 1x1, 1x16 and 2x64, three times. Each variant is built from a
-# copy of the core with one rule switched off; the core is restored afterwards. Run from the repository root; report/make_tables.py
-# reads the output from report/generated/local-ablation.txt.
+# The ablations of report/ (Local validation run): the release binary as it is, then without the refresh, without the
+# catch-up and without the landing prediction. Each runs on n = 3 with the mix at 1x1, 1x16 and 2x64, three times.
+# Each variant is built from a copy of the core with one rule switched off; the core is restored afterwards. Run from
+# the repository root; report/make_tables.py reads the output from report/generated/local-ablation.txt.
 set -u
 core=examples/protocols/active_disk_paxos_core.h
 cp "$core" /tmp/ablation-core.h
@@ -24,10 +24,11 @@ PY
 }
 
 variant norefresh 's = s.replace("MAX_REFRESHES = 4;", "MAX_REFRESHES = 0;")'
+variant nocatchup 's = s.replace("if (m_after_backoff) {", "if (false) {")'
 variant noprediction 's = s.replace("      if (m_in_flight[replica]) {\n        m_known[replica] = desired_slot", "      if (false) {\n        m_known[replica] = desired_slot")'
 cmake --build --preset release --target adp_ycsb > /dev/null && cp build/release/examples/adp_ycsb /tmp/adp_final
 
-for name in final norefresh noprediction; do
+for name in final norefresh nocatchup noprediction; do
   for repetition in 1 2 3; do
     rm -rf "/tmp/ablation-$name-$repetition"
     python3 analysis/adp/local.py "/tmp/adp_$name" "/tmp/ablation-$name-$repetition" --servers 3 --workloads mixed \

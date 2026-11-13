@@ -240,15 +240,18 @@ The generic parser reads it; it has no typed parser of its own.
 | `fast_reads` | count | the reads of the window that ended on their survey |
 | `aborts` | count | the attempts of the window that aborted |
 | `aborts_per_op` | ratio | `aborts` over the operations completed in the window; each abort waited a random backoff |
-| `refreshes_per_op` | ratio | the attempts that restarted at once with a higher rank, because the only higher rank they met was that of a finished operation |
+| `refreshes_per_op` | ratio | the attempts that restarted at once with a higher rank: past a finished operation's rank (a refresh), or on the first doomed round after a backoff (a catch-up) |
 | `rounds_per_op` | ratio | the compare-and-swap rounds over the operations completed in the window; 2 is the minimum of a ranked operation |
 | `load_start_ms` | ms since the epoch | when the process started its load (the wall clock) |
 | `window_start_ms` | ms since the epoch | when its window opened |
 | `window_end_ms` | ms since the epoch | when its last measured operation completed |
+| `window_ops` | count | the operations completed in the window, measured or not: the counts and `thr_ops_s` are over them |
+| `window_ms` | ms | the window's length on the steady clock |
 | `thr_ops_s` | operations per second | the operations completed in the window over its seconds |
 | `p50_us`, `p99_us`, `p999_us` | µs | the percentiles of every measured operation |
 | `get_p50_us`, `get_p99_us`, `get_p999_us` | µs | the same over the reads |
 | `upd_p50_us`, `upd_p99_us`, `upd_p999_us` | µs | the same over the writes |
+| `max_us` | µs | the slowest measured operation |
 
 Consumers: `adp_ycsb.yaml` asserts one `ADP-RESULT` line per client process, and `analysis/adp/campaign.py` reads
 `thr_ops_s`, `aborts_per_op`, `refreshes_per_op`, `rounds_per_op` and the three wall-clock fields.

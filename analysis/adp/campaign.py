@@ -163,7 +163,7 @@ def selected(args: argparse.Namespace) -> list[Point]:
     first = [point for point in points if coarse(point, args.depth)]
     if getattr(args, "coarse", False):
         return first
-    return first + [point for point in points if not coarse(point)]
+    return first + [point for point in points if not coarse(point, args.depth)]
 
 
 def command_points(args: argparse.Namespace) -> int:
@@ -226,6 +226,7 @@ class Row:
     rounds_per_op: float
     source: str  # dumps | lines: where the percentiles come from
     loaded: str  # yes | no | unknown: whether every client was loading before any window opened
+    max_us: float  # the slowest measured operation of any client
 
 
 def percentile(sorted_values: list[float], share: float) -> float:
@@ -311,6 +312,7 @@ def row_of(result_path: Path) -> Row | None:
         rounds_per_op=rounds,
         source=source,
         loaded=all_loaded(lines),
+        max_us=samples["all"][-1] if samples["all"] else max(float(line.get("max_us", "nan")) for line in lines),
     )
 
 
@@ -326,6 +328,12 @@ def command_table(args: argparse.Namespace) -> int:
         print("no ADP-RESULT result file found", file=sys.stderr)
         return 1
     rows.sort(key=lambda row: (row.preset, row.series, row.servers, row.workload, row.reads, row.offered))
+    lines_only = [row for row in rows if row.source == "lines"]
+    if lines_only:
+        print(
+            f"!! {len(lines_only)} points have no latency dump: their percentiles are the worst client's, an upper bound",
+            file=sys.stderr,
+        )
     for row in rows:
         if row.loaded == "no":
             print(

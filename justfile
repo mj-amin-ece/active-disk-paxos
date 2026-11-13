@@ -274,7 +274,7 @@ abd-ycsb preset binary="abd_ycsb" backend="udp" mode="auto" get_pct="95" registe
 # configurations and loads is analysis/adp/campaign.py.
 
 # Run one load point of the Active Disk Paxos register benchmark.
-adp-ycsb preset backend="udp" get_pct="50" servers="3" clients="0" outstanding="1" reads="ranked" registers="64" dist="uniform" ops="20000" warmup="2000" payload="16" client_procs="1" port_base="13400" ipoib="false" results="" results_dir="" timeout="320" nodes="0" extra="": \
+adp-ycsb preset backend="udp" get_pct="50" servers="3" clients="0" outstanding="1" reads="ranked" registers="1024" dist="uniform" ops="50000" warmup="5000" payload="16" client_procs="1" port_base="13400" ipoib="false" results="" results_dir="" timeout="320" nodes="0" extra="": \
         (_play preset "adp_ycsb.yaml" (
             "-e backend=" + backend
             + " -e get_pct=" + get_pct

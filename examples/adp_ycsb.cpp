@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <iomanip>
 #include <iostream>
 #include <memory>
@@ -102,6 +103,9 @@ constexpr auto WARMUP_FLOOR = std::chrono::seconds(3);
 
 /** The longest wait of one loop step while operations are in flight. */
 constexpr auto STEP_WAIT = std::chrono::milliseconds(1);
+
+/** Milliseconds per second: the record gives the window's length in milliseconds. */
+constexpr double MS_PER_SECOND = 1000.0;
 
 /** The decimals of the per-operation ratios of the record line. */
 constexpr int RATIO_DIGITS = 3;
@@ -342,11 +346,16 @@ class ClosedLoop {
     return std::move(m_measured);
   }
 
+  /** Starts an operation on every free lane, then steps the loop once: the load goes on between two steps. */
+  void step_loaded() {
+    fill_lanes();
+    (void) m_instance.step(STEP_WAIT);
+  }
+
   /** Keeps every lane busy, without a sample, until the harness reaps the process. */
   [[noreturn]] void keep_loading() {
     for (;;) {
-      fill_lanes();
-      (void) m_instance.step(STEP_WAIT);
+      step_loaded();
     }
   }
 
@@ -463,11 +472,11 @@ class ClosedLoop {
 
 /**
  * Prints and flushes a client's ADP-RESULT line. It holds the configuration, the protocol's counts over the window
- * and its wall-clock bounds. Then come the throughput and the percentiles over all operations, the reads and the
- * writes.
+ * and its bounds. Then come the throughput, the percentiles over all operations, the reads and the writes, and the
+ * slowest operation. `serve` steps the loop while the samples sort, so the lanes stay loaded meanwhile.
  */
-void print_result(commpass::Commpass &instance, const Config &config, std::size_t payload_bytes, std::size_t replicas,
-                  const std::string &my_name, const Measured &measured) {
+void print_result(const std::function<void()> &serve, const Config &config, std::size_t payload_bytes,
+                  std::size_t replicas, const std::string &my_name, const Measured &measured) {
   const active_disk_paxos::Statistics &window = measured.window;
   std::vector<double> all_us;
   std::vector<double> get_us;
@@ -478,9 +487,6 @@ void print_result(commpass::Commpass &instance, const Config &config, std::size_
     (sample.kind == 'g' ? get_us : upd_us).push_back(sample.us);
   }
 
-  const auto serve = [&instance] {
-    (void) instance.step(std::chrono::milliseconds(1));
-  };
   bench::sort_served(all_us, serve);
   bench::sort_served(get_us, serve);
   bench::sort_served(upd_us, serve);
@@ -497,12 +503,13 @@ void print_result(commpass::Commpass &instance, const Config &config, std::size_
             << " refreshes_per_op=" << (static_cast<double>(window.refreshes) / operations)
             << " rounds_per_op=" << (static_cast<double>(window.rounds) / operations)
             << " load_start_ms=" << measured.load_start_ms << " window_start_ms=" << measured.window_start_ms
-            << " window_end_ms=" << measured.window_end_ms;
+            << " window_end_ms=" << measured.window_end_ms << " window_ops=" << window.operations
+            << " window_ms=" << (measured.seconds * MS_PER_SECOND);
   bench::print_rate(std::cout, window.operations, measured.seconds);
   bench::print_percentiles(std::cout, "", all_us);
   bench::print_percentiles(std::cout, "get_", get_us);
   bench::print_percentiles(std::cout, "upd_", upd_us);
-  std::cout << '\n' << std::flush;
+  std::cout << " max_us=" << (all_us.empty() ? 0.0 : all_us.back()) << '\n' << std::flush;
 }
 
 /**
@@ -566,7 +573,7 @@ int run_bench(const Config &config) {
     std::cerr << my_name << ": failed to write " << config.dump_dir << "/" << my_name << ".csv\n";
     return 1;  // no ADP-RESULT line: the harness fails the run
   }
-  print_result(instance, config, N, regs.front()->replicas(), my_name, measured);
+  print_result([&loop] { loop.step_loaded(); }, config, N, regs.front()->replicas(), my_name, measured);
 
   // Keep the load on until the harness reaps us. A client that stopped, or only served, would leave the clients still
   // in their windows with less load than the point claims.

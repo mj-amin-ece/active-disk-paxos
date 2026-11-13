@@ -12,7 +12,8 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 | `local.py` | the same grid on one Linux host, over UDP on the loopback: a check of the pipeline, not a measurement of a datacenter |
 | `compare_abd.sh` | on the loopback, the unloaded comparison with the CAS-ABD of the repository (`abd_ycsb`) |
 | `contention.sh` | on the loopback, two clients on only 8 registers, with the ranked read and the fast read |
-| `ablation.sh` | on the loopback, the register without its refresh rule and without its landing prediction |
+| `ablation.sh` | on the loopback, the register without its refresh rule, without its catch-up and without its landing prediction |
+| `starvation.sh` | on the loopback, two configurations where a key stays busy, ten runs each: the slowest operation and the window |
 
 ## The grid
 
@@ -60,6 +61,9 @@ subset runs with `--backends`, `--servers`, `--workloads` and `--reads` (`--read
 python3 analysis/adp/campaign.py table results/adp/groupl-xl170 results/adp/groupl-r320 --csv results/adp/adp.csv
 uv run --with matplotlib python3 analysis/adp/campaign.py plot results/adp/adp.csv results/adp/figures
 ```
+
+The per-point directories (the latency dumps and the logs) are not in git. Without them, `table` takes the records'
+own percentiles, the worst client's for several clients, sets `source` to `lines` and says so on stderr.
 
 The throughput of a point is the sum of its clients' throughputs. Its median and 99th percentile are over every
 operation of every client's latency dump. The column `loaded` is `yes` when every client was loading before any
