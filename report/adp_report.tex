@@ -635,7 +635,10 @@ test, because they need a multi-node cluster, which the unit tests do not build:
 that fails. The local multi-client runs exercise the backoff (every abort in \cref{tab:local-contention} waits on
 the timer); nothing exercises a failed round. Beyond the shipped test, a sweep of 45\,000 randomized schedules
 (5\,000 seeds for each of 1, 3 and 5 replicas with 2, 4 and 6 clients) found no violation, before and after the
-catch-up of \cref{sec:catchup}.
+catch-up of \cref{sec:catchup}. Built with AddressSanitizer and UndefinedBehaviorSanitizer (the \code{asan} preset),
+the 19 tests pass. The benchmark then ran its contended paths under the sanitizers: two clients on 8 registers,
+with the ranked and the fast read, aborting 0.2 to 0.3 times per operation. That exercises the backoff timer, its
+re-arming, the retries, the refreshes and the catch-ups. No sanitizer reported an error.
 
 \paragraph{Mutation testing.}
 To check that the tests have teeth, we injected 17 bugs, one at a time, into a copy of the final core, rebuilt the
@@ -820,6 +823,11 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
     load. Its lanes drain for that write: about 1\,ms for 20\,000 samples, 24\,ms for 200\,000. A client still
     in its window then runs a little lighter. The column \code{loaded} compares wall clocks across hosts, so it
     is only as good as their synchronisation, and a clock step inside a window would fool it.
+  \item \textbf{A backoff in microseconds.} The backoff window runs from 20\,µs to 2\,ms, a datacenter's round
+    trips. Under the sanitizers, where every operation is about a thousand times slower, the 8-register run made
+    almost no progress in minutes, and even the 1024-register run had operations of seconds. We did not separate
+    the sanitizers' general slowness from a backoff too short for rounds of milliseconds. A window scaled by the
+    measured round time would not depend on the network's speed.
   \item \textbf{Untested driver paths.} The backoff timer and the failed round have no unit test
     (\cref{sec:tests}).
   \item \textbf{A one-sided variant.} Packing $\langle\rR,\wR,\mathit{val}\rangle$ in 64 bits with small
