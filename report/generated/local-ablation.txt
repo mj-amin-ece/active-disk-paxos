@@ -1,45 +1,60 @@
 == final 1
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,120127.00,8.12,9.25,0.00,0.00,2.00,dumps,yes
-1,16,16,126107.00,118.46,205.50,0.00,0.00,2.00,dumps,yes
-2,64,128,81719.00,1681.18,2926.77,0.03,0.30,2.62,dumps,yes
+1,1,1,120775.00,8.08,8.92,0.00,0.00,2.00,dumps,yes
+1,16,16,125276.00,119.00,193.33,0.00,0.00,2.00,dumps,yes
+2,64,128,82666.00,1664.99,2936.95,0.03,0.30,2.61,dumps,yes
 == final 2
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,120384.00,8.12,9.21,0.00,0.00,2.00,dumps,yes
-1,16,16,132604.00,116.50,122.46,0.00,0.00,2.00,dumps,yes
-2,64,128,76982.00,1680.57,3708.26,0.03,0.29,2.67,dumps,yes
+1,1,1,120927.00,8.12,9.00,0.00,0.00,2.00,dumps,yes
+1,16,16,132245.00,116.41,135.25,0.00,0.00,2.00,dumps,yes
+2,64,128,82993.00,1663.03,2898.07,0.03,0.30,2.61,dumps,yes
 == final 3
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,120876.00,8.12,9.08,0.00,0.00,2.00,dumps,yes
-1,16,16,131139.00,116.67,142.04,0.00,0.00,2.00,dumps,yes
-2,64,128,72623.00,1704.20,4260.06,0.04,0.30,2.76,dumps,yes
+1,1,1,120185.00,8.12,9.08,0.00,0.00,2.00,dumps,yes
+1,16,16,131688.00,117.00,123.58,0.00,0.00,2.00,dumps,yes
+2,64,128,80632.00,1668.98,3233.56,0.03,0.30,2.64,dumps,yes
 == norefresh 1
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,118641.00,8.17,11.67,0.00,0.00,2.00,dumps,yes
-1,16,16,131101.00,117.04,136.92,0.00,0.00,2.00,dumps,yes
-2,64,128,80632.00,1689.87,2975.28,0.32,0.00,2.63,dumps,yes
+1,1,1,120596.00,8.08,9.17,0.00,0.00,2.00,dumps,yes
+1,16,16,132116.00,117.00,122.91,0.00,0.00,2.00,dumps,yes
+2,64,128,83867.00,1577.15,3247.06,0.31,0.01,2.59,dumps,yes
 == norefresh 2
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,116984.00,8.12,14.00,0.00,0.00,2.00,dumps,yes
-1,16,16,132237.00,116.46,126.87,0.00,0.00,2.00,dumps,yes
-2,64,128,79728.00,1675.99,3566.52,0.33,0.00,2.63,dumps,yes
+1,1,1,120612.00,8.08,9.12,0.00,0.00,2.00,dumps,yes
+1,16,16,130933.00,117.37,125.16,0.00,0.00,2.00,dumps,yes
+2,64,128,77624.00,1732.02,4013.32,0.32,0.00,2.61,dumps,yes
 == norefresh 3
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,120395.00,8.08,9.21,0.00,0.00,2.00,dumps,yes
-1,16,16,130771.00,117.00,140.17,0.00,0.00,2.00,dumps,yes
-2,64,128,80812.00,1672.99,3252.36,0.32,0.00,2.63,dumps,yes
+1,1,1,120248.00,8.12,9.08,0.00,0.00,2.00,dumps,yes
+1,16,16,131963.00,116.58,124.91,0.00,0.00,2.00,dumps,yes
+2,64,128,78676.00,1736.31,3315.18,0.32,0.01,2.62,dumps,yes
+== nocatchup 1
+clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
+1,1,1,120948.00,8.08,8.96,0.00,0.00,2.00,dumps,yes
+1,16,16,130606.00,117.58,129.04,0.00,0.00,2.00,dumps,yes
+2,64,128,82961.00,1665.23,2905.23,0.03,0.29,2.60,dumps,yes
+== nocatchup 2
+clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
+1,1,1,119880.00,8.17,9.12,0.00,0.00,2.00,dumps,yes
+1,16,16,130483.00,117.62,135.16,0.00,0.00,2.00,dumps,yes
+2,64,128,81878.00,1659.23,2908.85,0.03,0.29,2.62,dumps,yes
+== nocatchup 3
+clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
+1,1,1,120230.00,8.12,9.08,0.00,0.00,2.00,dumps,yes
+1,16,16,132230.00,116.79,126.25,0.00,0.00,2.00,dumps,yes
+2,64,128,83341.00,1665.61,2870.06,0.03,0.30,2.59,dumps,yes
 == noprediction 1
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,117680.00,8.21,12.42,0.00,0.00,2.03,dumps,yes
-1,16,16,131018.00,117.33,169.00,0.00,0.00,2.01,dumps,yes
-2,64,128,78854.00,1691.58,3359.24,0.04,0.29,2.68,dumps,yes
+1,1,1,119998.00,8.12,9.17,0.00,0.00,2.00,dumps,yes
+1,16,16,130992.00,116.87,173.70,0.00,0.00,2.02,dumps,yes
+2,64,128,83976.00,1645.11,2869.73,0.03,0.30,2.59,dumps,yes
 == noprediction 2
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,119383.00,8.12,12.04,0.00,0.00,2.02,dumps,yes
-1,16,16,125900.00,117.83,227.00,0.00,0.00,2.05,dumps,yes
-2,64,128,81289.00,1679.79,2973.53,0.03,0.29,2.67,dumps,yes
+1,1,1,120158.00,8.12,9.42,0.00,0.00,2.01,dumps,yes
+1,16,16,130236.00,117.87,137.95,0.00,0.00,2.01,dumps,yes
+2,64,128,82705.00,1673.77,2928.47,0.03,0.30,2.60,dumps,yes
 == noprediction 3
 clients,outstanding,offered,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded
-1,1,1,119565.00,8.12,11.71,0.00,0.00,2.01,dumps,yes
-1,16,16,128792.00,117.04,184.75,0.00,0.00,2.02,dumps,yes
-2,64,128,82897.00,1676.04,2906.95,0.03,0.29,2.59,dumps,yes
+1,1,1,120173.00,8.12,10.83,0.00,0.00,2.01,dumps,yes
+1,16,16,128691.00,117.70,199.41,0.00,0.00,2.02,dumps,yes
+2,64,128,83889.00,1664.48,2854.81,0.02,0.30,2.58,dumps,yes

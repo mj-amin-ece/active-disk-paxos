@@ -26,7 +26,7 @@ Every single-client point of the ranked protocol costs exactly 2.00 rounds per o
 round, one rr-write round. Reads and writes alike. The fast read costs 1.00 round on the read workload and about
 1.50 on the mixed one, where half the operations are writes. Rounds above these minima appear only with two
 clients (\cref{tab:local-counters}): 2.5 to 2.8 rounds per operation for the ranked protocol, with about 0.3
-refreshes and at most 0.05 aborts per operation. Both clients draw from the same 1024 keys at the same rate, so an
+refreshes and at most 0.04 aborts per operation. Both clients draw from the same 1024 keys at the same rate, so an
 operation often meets a key that the other client changed since this client last touched it. The cached seed then
 misses, and the rank is behind a finished operation's, which a refresh repairs at the cost of a round.
 
@@ -42,8 +42,8 @@ flight each, 1024 registers).}
 \Cref{tab:local-unloaded} and \cref{fig:local-unloaded} give the latency at one operation in flight. It grows with
 $n$, because each round fans out to every replica and waits for a larger majority. On one host, the replicas also
 share its cores, so $n=5$ is penalised more than it would be on separate machines. Ranked reads and writes cost
-about the same, as the model predicts (\cref{sec:model}): both are two rounds. The fast read halves the read
-latency (4.5 to 2.4\,µs at $n=1$, 8.2 to 4.1 at $n=3$, 16.3 to 8.3 at $n=5$).
+about the same, as the model predicts (\cref{sec:model}): both are two rounds. The fast read roughly halves the
+median read latency (4.7 to 2.4\,µs at $n=1$, 8.4 to 4.8 at $n=3$, 17.2 to 7.2 at $n=5$).
 
 \begin{table}[h]
 \centering\small
@@ -61,14 +61,16 @@ latency (4.5 to 2.4\,µs at $n=1$, 8.2 to 4.1 at $n=3$, 16.3 to 8.3 at $n=5$).
 
 \paragraph{Latency against throughput.}
 \Cref{fig:local-ranked} is the figure the assignment asks for, drawn by the same code as the CloudLab figures. On
-this host one client stops gaining throughput at 2 to 8 operations in flight (about 120 to 130\,kops/s at $n=3$),
-and its latency then grows with $N$. A second client at $N=16$ adds a little throughput for reads and writes. The
-two heavier points lose throughput while their latency keeps rising, so the curves bend back: their points are in
-order of offered load, and the throughput they sustain is not monotonic. Two causes are plausible, and we did not
-separate them. Five to seven processes compete for the VM's ten vCPUs, and the two-client points pay 0.5 to 0.8
-extra rounds per operation. The knee on a cluster, with one process per machine, is what the CloudLab runs measure.
-The grid ran once, so differences of about 10\,\% between neighbouring points are within the spread that the
-repeated runs below show.
+this host one client stops gaining throughput at 2 to 8 operations in flight: about 340\,kops/s at $n=1$ (300 for
+writes), 130 at $n=3$ and 55 to 64 at $n=5$. Its latency then grows with $N$. A second client at $N=16$ adds throughput at $n=3$ (157 to
+160\,kops/s) and $n=5$ (77 to 79), but not at $n=1$, where it falls to 272 to 302. The two heavier points mostly lose
+throughput while their latency keeps rising, so the curves bend back: their points are in order of offered load,
+and the throughput they sustain is not monotonic. Two causes are plausible, and we did not separate them. Five to
+seven processes compete for the VM's ten vCPUs, and the two-client points pay 0.5 to 0.8 extra rounds per
+operation. The knee on a cluster, with one process per machine, is what the CloudLab runs measure. The grid ran once;
+the repeated runs of the ablation vary by up to 8\,\% at a two-client point, and single points of the grid stray
+by more (the write curve at $n=1$ drops from 294 to 199\,kops/s between $N=2$ and 8, then recovers). The slowest
+operation of any point of the grid took 27\,ms.
 
 \begin{figure}[p]
 \centering
@@ -82,9 +84,9 @@ All processes share one VM, so the curves stop gaining throughput after a few op
 \paragraph{The comparison with ABD.}
 \Cref{tab:local-abd} runs commpass's CAS-ABD (\code{abd\_ycsb}) and our register on the same host, 3 replicas, one
 operation in flight, 64 registers and 16-byte values, three times each. Writes take two rounds in both protocols,
-and their medians agree (7.8 against 7.9\,µs). The ranked read costs about twice ABD's read (8.0 against 4.3\,µs),
-because it is a full ORDER: a rank bump and a write-back. The fast read closes the gap and matches ABD's read
-(4.0\,µs). It still sends a compare-and-swap carrying two slots, where ABD sends a plain read, but on the loopback
+and their medians are close (7.7 against 8.0\,µs). The ranked read costs about twice ABD's read (7.9 against
+4.3\,µs), because it is a full ORDER: a rank bump and a write-back. The fast read closes the gap and matches ABD's
+read (4.0\,µs). It still sends a compare-and-swap carrying two slots, where ABD sends a plain read, but on the loopback
 that difference does not show.
 
 \begin{table}[h]
@@ -96,36 +98,40 @@ runs, with their range in parentheses where they differ (raw output:
 \label{tab:local-abd}
 \end{table}
 
-\paragraph{High contention, and a cost of the fast read.}
+\paragraph{High contention.}
 \Cref{tab:local-contention} puts two clients with 8 operations in flight each on only 8 registers, a 50/50 mix, so
-every register always has an operation in flight. Each client measures 200\,000 operations, and the run is repeated
-three times. With the ranked read, about 3\,\% of the operations abort (0.032 to 0.033 per operation), they cost
-2.03 rounds, and every operation completes. No refresh occurs: every competing rank belongs to an operation in
-progress, so every conflict is a real duel. With the fast read, reads get faster (median 17.5 against 29 to
-30\,µs) and the two clients complete more operations (294 to 305 against 243 to 248\,kops/s). But the aborts about
-double (0.060 to 0.067 per operation), and the write tail grows four- to five-fold (99th percentile 250 to 276
-against 53 to 67\,µs). The protocol suggests a mechanism, which these counters do not isolate. A survey that sees a
-write in progress disagrees, and its fallback ranked read takes a rank above the write's. That rr-read then aborts
-the write, which retries after a backoff. Under heavy write contention the fast read trades write latency for read
-latency.
+every register always has an operation of each client on it. Each client measures 200\,000 operations, and the run
+is repeated three times. Every operation completes, and the slowest took 34 to 52\,ms with the ranked read; before
+the catch-up of \cref{sec:catchup}, operations of this run stalled for seconds. The cost of the contention is
+real, though. With the ranked read, the attempts abort 0.17 to 0.20 times per operation and refresh about as often,
+and an operation takes 2.8 to 3.4 rounds instead of 2. The clients are not served alike: in every run one completes
+about 15\,\% fewer operations than the other and pays about 0.5 more rounds per operation. The fast read does
+better on every count here, probably because its reads that end on their survey take no rank and abort nobody.
+Operations
+take 2.33 rounds, the read median falls from about 45 to 28\,µs, and the write tail from 620--920 to about
+420--430\,µs (99th percentile). Each client completes about 112\,kops/s, against 76 to 92 with the ranked read,
+and the slowest operation took at most 6.5\,ms.
 
 \begin{table}[h]
-\centering\small
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
 \IfFileExists{generated/local-contention.tex}{\input{generated/local-contention.tex}}{\textit{(table pending)}}
 \caption{Local run, high contention: 3 replicas, two clients with 8 operations in flight each on 8 registers, 50/50
-mix, three runs per read path. Each row is one run: the counters and latencies are the mean of the two clients, the
-throughput their sum. Latencies in µs (raw output: \code{report/generated/local-contention.txt}).}
+mix, three runs per read path. One row per client and run; the last column is the slowest measured operation.
+Latencies in µs unless stated (raw output: \code{report/generated/local-contention.txt}).}
 \label{tab:local-contention}
 \end{table}
 
 \paragraph{Ablations.}
-\Cref{tab:local-ablation} switches off the two engineering fixes of \cref{sec:design} one at a time, on $n=3$ with
-the mix, three runs each. Without the refresh, the two-client point aborts 0.32 times per operation (median), and
-each abort waits for a backoff. With it, almost all of those become immediate refreshes: 0.03 aborts and 0.30
-refreshes per operation. Without the landing prediction, a single client pays 2.01 to 2.05 rounds per operation
-instead of 2.00, because the slowest replica's seed goes stale. Neither fix shows in the throughput or the median
-latency on this host, where the ranges of the variants overlap. The fixes remove protocol work (backoffs, rounds),
-and whether that work matters is a question for the cluster, where the CPU is not shared.
+\Cref{tab:local-ablation} switches off the three engineering rules of \cref{sec:design} one at a time, on $n=3$
+with the mix, three runs each. Without the refresh, the two-client point aborts 0.32 times per operation (median),
+and each abort waits for a backoff. With it, almost all of those become immediate refreshes: 0.03 aborts and 0.30
+refreshes per operation. The variant without the refresh keeps the catch-up, whose restarts are the 0.01 left in
+its refresh column. Without the catch-up, nothing changes at this point: with 1024 registers no key stays busy, and
+the catch-up only matters where one does (\cref{sec:catchup}). Without the landing prediction, a single client
+pays up to 2.02 rounds per operation instead of 2.00, because the slowest replica's seed goes stale. None of the
+rules shows in the throughput or the median latency at this point, where the ranges of the variants overlap. The
+refresh removes backoffs, not rounds (2.61 rounds either way), and the prediction removes rounds; whether that
+matters is a question for the cluster, where the CPU is not shared.
 
 \begin{table}[h]
 \centering\footnotesize\setlength{\tabcolsep}{4pt}

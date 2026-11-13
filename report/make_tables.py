@@ -10,7 +10,8 @@ For every preset in the CSVs (`local`, `groupl-xl170`, `groupl-r320`) it writes,
 - `<preset>-counters.tex`: the protocol's counters at the most loaded point of each curve;
 
 and under report/figures/ the figures of `campaign.py plot` (`adp-<preset>-<reads>.pdf`, `adp-<preset>-unloaded.pdf`).
-The report includes each file when it exists.
+It also turns the saved outputs of the local scripts, `report/generated/local-{abd-comparison,contention,ablation}.txt`,
+into tables of the same names. The report includes each file when it exists.
 """
 
 from __future__ import annotations
@@ -188,7 +189,9 @@ def write_abd_comparison(source: Path, target: Path) -> None:
 
 
 def write_contention(source: Path, target: Path) -> None:
-    """The high-contention runs, from the output of `contention.sh`: one row per run, its two clients averaged."""
+    """The high-contention runs, from the output of `contention.sh`: one row per client of each run.
+
+    The two clients are kept apart, since they need not be served alike, and the slowest operation is shown."""
     runs: list[tuple[str, str, list[dict[str, str]]]] = []
     for raw in source.read_text().splitlines():
         if raw.startswith("== "):
@@ -197,9 +200,9 @@ def write_contention(source: Path, target: Path) -> None:
         elif raw.startswith("ADP-RESULT") and runs:
             runs[-1][2].append(fields_of(raw))
     lines = [
-        "\\begin{tabular}{@{}lrrrrrrrr@{}}",
+        "\\begin{tabular}{@{}lrlrrrrrrr@{}}",
         "\\toprule",
-        "Reads & Run & Aborts/op & Refreshes/op & Rounds/op & kops/s & read p50 & write p50 & write p99 \\\\",
+        "Reads & Run & Client & Aborts/op & Refreshes/op & Rounds/op & kops/s & read p50 & write p99 & max (ms) \\\\",
         "\\midrule",
     ]
     previous = None
@@ -209,25 +212,27 @@ def write_contention(source: Path, target: Path) -> None:
         if previous is not None and previous != reads:
             lines.append("\\addlinespace[2pt]")
         previous = reads
-
-        def mean(key: str, records: list[dict[str, str]] = records) -> float:
-            return sum(float(record[key]) for record in records) / len(records)
-
-        throughput = sum(float(record["thr_ops_s"]) for record in records) / 1000
-        lines.append(
-            f"{reads} & {repetition} & {mean('aborts_per_op'):.3f} & {mean('refreshes_per_op'):.3f} & "
-            f"{mean('rounds_per_op'):.2f} & {throughput:.1f} & {mean('get_p50_us'):.1f} & {mean('upd_p50_us'):.1f} & "
-            f"{mean('upd_p99_us'):.1f} \\\\"
-        )
+        for record in sorted(records, key=lambda record: record["node"]):
+            maximum = float(record["max_us"]) / 1000 if "max_us" in record else math.nan
+            lines.append(
+                f"{reads} & {repetition} & {record['node']} & {record['aborts_per_op']} & {record['refreshes_per_op']} & "
+                f"{float(record['rounds_per_op']):.2f} & {float(record['thr_ops_s']) / 1000:.1f} & "
+                f"{float(record['get_p50_us']):.1f} & {float(record['upd_p99_us']):.1f} & {maximum:.1f} \\\\"
+            )
     lines += ["\\bottomrule", "\\end{tabular}"]
     target.write_text("\n".join(lines) + "\n")
 
 
 def write_ablation(source: Path, target: Path) -> None:
-    """The ablation of the refresh and of the landing prediction, from the tables the ablation run printed.
+    """The ablation of the refresh, the catch-up and the landing prediction, from the tables the ablation run printed.
 
     Each variant ran several times: a cell is the median of the runs, with their range for the throughput and p50."""
-    names = {"final": "final", "norefresh": "no refresh", "noprediction": "no landing prediction"}
+    names = {
+        "final": "final",
+        "norefresh": "no refresh",
+        "nocatchup": "no catch-up",
+        "noprediction": "no landing prediction",
+    }
     cells: dict[tuple[str, str], list[list[str]]] = defaultdict(list)
     order: list[tuple[str, str]] = []
     variant = ""
@@ -276,6 +281,9 @@ def main() -> int:
     for path in args.csv:
         with Path(path).open(newline="") as handle:
             rows += list(csv.DictReader(handle))
+    if not rows:
+        print("no row in the CSVs", file=sys.stderr)
+        return 1
     GENERATED.mkdir(exist_ok=True)
     FIGURES.mkdir(exist_ok=True)
 
@@ -299,7 +307,8 @@ def main() -> int:
 
     merged = GENERATED / "all.csv"
     with merged.open("w", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+        # The union of the columns, in order: a CSV of an older campaign may lack the newer ones.
+        writer = csv.DictWriter(handle, fieldnames=list(dict.fromkeys(key for row in rows for key in row)))
         writer.writeheader()
         writer.writerows(rows)
     return campaign.main_with(["plot", str(merged), str(FIGURES)])

@@ -1,8 +1,8 @@
 {
  "schema": 1,
  "run": {
-  "started": "2026-11-13T08:44:38Z",
-  "finished": "2026-11-13T08:44:44Z",
+  "started": "2026-11-13T15:07:13Z",
+  "finished": "2026-11-13T15:07:18Z",
   "tier": "local",
   "play": "local.py",
   "variables": {
@@ -51,19 +51,22 @@
     "aborts_per_op": "0.000",
     "refreshes_per_op": "0.000",
     "rounds_per_op": "1.000",
-    "load_start_ms": "1794559480927",
-    "window_start_ms": "1794559483927",
-    "window_end_ms": "1794559483963",
-    "thr_ops_s": "566815",
+    "load_start_ms": "1794582435164",
+    "window_start_ms": "1794582438164",
+    "window_end_ms": "1794582438199",
+    "window_ops": "20001",
+    "window_ms": "35.306",
+    "thr_ops_s": "566501",
     "p50_us": "3.42",
-    "p99_us": "4.29",
-    "p999_us": "12.38",
+    "p99_us": "4.12",
+    "p999_us": "10.42",
     "get_p50_us": "3.42",
-    "get_p99_us": "4.29",
-    "get_p999_us": "12.38",
+    "get_p99_us": "4.12",
+    "get_p999_us": "10.42",
     "upd_p50_us": "0.00",
     "upd_p99_us": "0.00",
-    "upd_p999_us": "0.00"
+    "upd_p999_us": "0.00",
+    "max_us": "31.25"
    }
   }
  ],

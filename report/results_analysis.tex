@@ -59,4 +59,5 @@ points pay 0.5 to 0.8 extra rounds per operation, through about 0.3 refreshes pe
 client last did, so the cached seed misses and the rank is behind. That is the price of a client-side CAS
 emulation, where an active disk would apply the procedure server-side in one round whatever the slot held.
 Under a skewed (Zipfian) key choice the same effect becomes real contention: rr-reads of concurrent operations
-abort each other, \emph{including reads}, which never conflict in ABD. The backoff then dominates the tail.
+abort each other, \emph{including reads}, which never conflict in ABD. The backoffs and the catch-ups then shape
+the tail, as on the local 8-register run (\cref{tab:local-contention}).

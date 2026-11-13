@@ -2,15 +2,15 @@
 \toprule
 Workload & Protocol & Rounds/op & p50 (µs) & p99 (µs) & kops/s \\
 \midrule
-read & CAS-ABD (\code{abd\_ycsb}) & -- & 4.3 {\scriptsize (4.2--4.3)} & 7.8 {\scriptsize (6.9--7.9)} & 214.3 {\scriptsize (213.5--222.4)} \\
-read & ADP, ranked read & 2.00 & 8.0 {\scriptsize (7.8--8.0)} & 9.1 {\scriptsize (9.0--10.0)} & 123.1 {\scriptsize (122.2--124.2)} \\
-read & ADP, fast read & 1.00 & 4.0 {\scriptsize (4.0--4.2)} & 4.7 {\scriptsize (4.7--17.8)} & 245.2 {\scriptsize (207.1--245.8)} \\
+read & CAS-ABD (\code{abd\_ycsb}) & -- & 4.3 & 7.6 {\scriptsize (7.5--7.6)} & 216.9 {\scriptsize (216.8--217.6)} \\
+read & ADP, ranked read & 2.00 & 7.9 {\scriptsize (7.8--8.0)} & 8.9 {\scriptsize (8.7--8.9)} & 124.4 {\scriptsize (122.9--125.3)} \\
+read & ADP, fast read & 1.00 & 4.0 & 4.5 {\scriptsize (4.5--4.7)} & 245.7 {\scriptsize (245.2--247.6)} \\
 \addlinespace[2pt]
-write & CAS-ABD (\code{abd\_ycsb}) & -- & 7.8 {\scriptsize (7.8--8.0)} & 13.1 {\scriptsize (12.7--48.3)} & 119.1 {\scriptsize (97.9--120.2)} \\
-write & ADP, ranked read & 2.00 & 7.9 {\scriptsize (7.9--8.0)} & 9.5 {\scriptsize (9.2--28.2)} & 123.4 {\scriptsize (109.0--124.3)} \\
+write & CAS-ABD (\code{abd\_ycsb}) & -- & 7.7 {\scriptsize (7.6--7.8)} & 11.0 {\scriptsize (10.6--11.2)} & 124.1 {\scriptsize (122.8--124.3)} \\
+write & ADP, ranked read & 2.00 & 8.0 {\scriptsize (7.9--8.0)} & 8.9 & 123.1 {\scriptsize (122.5--123.6)} \\
 \addlinespace[2pt]
-mixed & CAS-ABD (\code{abd\_ycsb}) & -- & 7.2 {\scriptsize (7.1--7.3)} & 13.4 {\scriptsize (12.5--13.6)} & 151.5 {\scriptsize (150.4--155.6)} \\
-mixed & ADP, ranked read & 2.00 & 8.0 {\scriptsize (7.9--8.0)} & 9.0 {\scriptsize (8.7--17.3)} & 123.4 {\scriptsize (118.1--124.0)} \\
-mixed & ADP, fast read & 1.50 {\scriptsize (1.50--1.51)} & 7.5 {\scriptsize (7.4--7.5)} & 8.7 {\scriptsize (8.7--8.8)} & 163.1 {\scriptsize (163.1--165.3)} \\
+mixed & CAS-ABD (\code{abd\_ycsb}) & -- & 7.1 {\scriptsize (7.1--7.3)} & 12.8 {\scriptsize (12.6--13.8)} & 154.9 {\scriptsize (150.4--156.0)} \\
+mixed & ADP, ranked read & 2.00 & 8.0 {\scriptsize (7.8--8.0)} & 8.9 {\scriptsize (8.8--9.0)} & 122.6 {\scriptsize (122.5--124.8)} \\
+mixed & ADP, fast read & 1.51 {\scriptsize (1.50--1.51)} & 7.5 {\scriptsize (7.4--7.5)} & 8.7 {\scriptsize (8.6--8.7)} & 163.6 {\scriptsize (162.6--164.2)} \\
 \bottomrule
 \end{tabular}
