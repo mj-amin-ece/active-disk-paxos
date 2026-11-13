@@ -10,7 +10,7 @@
 \usepackage[margin=2.3cm]{geometry}
 \usepackage{microtype}
 \usepackage{amsmath,amssymb,amsthm}
-\usepackage{booktabs,multirow,tabularx}
+\usepackage{booktabs,multirow,tabularx,array}
 \usepackage{graphicx}
 \usepackage{xcolor}
 \usepackage{tikz}
@@ -87,9 +87,10 @@ oracle with randomized exponential backoff. The protocol is about 750 lines of C
 suite of 20 tests combines hand-built schedules with a linearizability checker over 450 randomized adversarial
 schedules. Mutation testing shows that it catches each of the 19 bugs we injected. We also deliver the
 closed-loop benchmark program with $N$ operations in flight per client, an Ansible play, a campaign
-driver over the project's whole grid, and the plotting pipeline. All of it works on UDP, AF\_XDP and
-RDMA. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
-pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is ready to run, one command per
+driver over the project's whole grid, and the plotting pipeline. All of it is written against the
+backend-neutral register API, with one binary for UDP, AF\_XDP and RDMA; it has run on UDP only, and AF\_XDP
+and RDMA are untested. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
+pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is scripted, one command per
 testbed, and its figures slot into this document automatically.
 \end{abstract}
 
@@ -124,26 +125,32 @@ saturates. The y axis shows the median and the 99th-percentile latency; the x ax
 throughput.
 
 \paragraph{What we delivered.}
-\Cref{tab:files} lists the files. In one sentence: a tested protocol core, a benchmark program that runs
-unchanged on the three backends, the orchestration that runs one point or the whole grid on a CloudLab
+\Cref{tab:files} lists the files. In one sentence: a tested protocol core, a benchmark program built to run
+unchanged on the three backends (it has run on UDP only), the orchestration that runs one point or the whole grid on a CloudLab
 experiment, and the analysis tooling that turns result files into the plots of this report.
 
-\begin{table}[h]
+\begin{table}[htbp]
 \centering\small
-\begin{tabularx}{\linewidth}{@{}lrX@{}}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.33\linewidth}rX@{}}
 \toprule
 File & Lines & Role \\
 \midrule
-\code{examples/protocols/active\_disk\_paxos\_core.h} & 749 & The protocol: the ranked-register rules (Fig.~3), the fault-tolerant
-  ranked register (Fig.~4), the atomic register (Fig.~2), the fast read, the asynchronous driver. \\
-\code{examples/protocols/tests/active\_disk\_paxos\_test.cpp} & 890 & 20 GoogleTest tests: the rules, hand-built schedules, a randomized
-  linearizability check, the real driver on a single node. \\
-\code{examples/adp\_ycsb.cpp} & 610 & The benchmark program: members serve; clients run a closed loop with $N$ operations in flight
-  and print one \code{ADP-RESULT} record. \\
-\code{ansible/commpass/adp\_ycsb.yaml} & 350 & The play: one load point on a CloudLab experiment (\code{just adp-ycsb}). \\
-\code{analysis/adp/campaign.py} & 565 & The grid of the project (270 runs per testbed, 360 with InfiniBand), resumable runs, the CSV, the figures. \\
+\code{examples/protocols/\allowbreak active\_disk\_paxos\_core.h} & 749 & The protocol: the ranked-register rules
+  (Fig.~3), the fault-tolerant ranked register (Fig.~4), the atomic register (Fig.~2), the fast read, the
+  asynchronous driver. \\
+\code{examples/protocols/tests/\allowbreak active\_disk\_paxos\_test.cpp} & 890 & 20 GoogleTest tests: the rules,
+  hand-built schedules, a randomized linearizability check, the real driver on a single node. \\
+\code{examples/adp\_ycsb.cpp} & 610 & The benchmark program: members serve; clients run a closed loop with $N$
+  operations in flight and print one \code{ADP-RESULT} record. \\
+\code{ansible/commpass/\allowbreak adp\_ycsb.yaml} & 350 & The play: one load point on a CloudLab experiment
+  (\code{just adp-ycsb}). \\
+\code{analysis/adp/campaign.py} & 565 & The grid of the project (270 runs per testbed, 360 with InfiniBand),
+  resumable runs, the CSV, the figures. \\
 \code{analysis/adp/local.py} & 163 & The same grid on one Linux host over the loopback. \\
-\code{analysis/adp/\{compare\_abd,contention,ablation,starvation\}.sh} & --- & The local comparison with CAS-ABD, the high-contention run, the ablations of \cref{sec:local} and the starvation runs of \cref{sec:catchup}. \\
+\code{analysis/adp/*.sh} & --- & The local comparison with CAS-ABD, the high-contention run, the ablations of
+  \cref{sec:local} and the starvation runs of \cref{sec:catchup}. \\
+\code{analysis/adp/\allowbreak\{mutate,sweep\}.py} & --- & The mutation testing and the randomized sweep of
+  \cref{sec:tests}. \\
 \code{report/} & --- & This report and the script that turns the campaign's CSV into its tables and figures. \\
 \bottomrule
 \end{tabularx}
@@ -471,12 +478,14 @@ the higher writer id. A catch-up is an abort and an immediate retry, so it is sa
 the cap of the refreshes. With it, the slowest operation of the same runs took 34 to 68\,ms and 174 to 364\,ms. On the
 grid's own setting, 1024 registers at $2\times64$, the counters stayed within their spread (three runs each).
 
-The rule costs work where the starvation used to hide it. On the 8-register run, aborts rise from about 0.03 to
+The rule costs work where the starvation used to hide it. On the 8-register runs of the starvation script, aborts
+rise from about 0.03 to
 0.17--0.19 per operation, rounds from 2.03 to 2.8--3.4, and the throughput of a client falls from 126--128 to
 77--93\,kops/s. It is not fair either: in every run one client completes 14 to 16\,\% fewer operations than the
 other and pays about 0.5 more rounds per operation. With 4 and 6 clients on 1024 registers, the top of the
-campaign's ladder, the rule changed nothing measurable: throughput, counters and slowest operation stayed within
-the spread of three runs with it and without it (\code{report/generated/local-catchup-multiclient.txt}). In the
+campaign's ladder, throughput and slowest operation stayed within the spread of three runs with the rule and
+without it. Of the counters, 0.01 to 0.02 aborts per operation became immediate restarts
+(\code{report/generated/local-catchup-multiclient.txt}). In the
 randomized simulation it also lowers the operations completed per schedule at 3 and 5 replicas with 4 or more
 clients: from a mean of 86.6 to 82.1 and 55.7 to 50.0 at 3 replicas (4 and 6 clients), from 37.2 to 31.5 and 21.0 to
 15.9 at 5 (raw output: \code{report/generated/local-sweep.txt}). A leader (\cref{sec:future}) would remove the duels altogether.
@@ -639,18 +648,22 @@ the timer); nothing exercises a failed round. Beyond the shipped test, a sweep o
 (5\,000 seeds for each of 1, 3 and 5 replicas with 2, 4 and 6 clients, \code{analysis/adp/sweep.py}) found no
 violation, before and after the catch-up of \cref{sec:catchup} (\code{report/generated/local-sweep.txt}). Built with AddressSanitizer and UndefinedBehaviorSanitizer (the \code{asan} preset),
 the 20 tests pass. The benchmark then ran its contended paths under the sanitizers: two clients on 8 registers,
-with the ranked and the fast read, aborting 0.2 to 0.3 times per operation. That exercises the backoff timer, its
+with the ranked and the fast read, aborting 0.2 to 0.3 times per operation. These runs used a scratch build with
+the backoff window widened 100 times, because with the shipped one the 8-register run made no progress under the
+sanitizers (\cref{sec:future}); with the wider window one ranked client of two still had not finished. That exercises the backoff timer, its
 re-arming, the retries, the refreshes and the catch-ups. No sanitizer reported an error
 (\code{report/generated/local-sanitizers.txt}).
 
 \paragraph{Mutation testing.}
-To check that the tests have teeth, we injected 19 bugs, one at a time, into a copy of the final core, rebuilt the
+To check that the tests have teeth, we injected 19 bugs, one at a time, into the final core (edited in place and
+restored after each), rebuilt the
 tests, and ran each of the 20 tests in its own process (\code{analysis/adp/mutate.py}, raw output
 \code{report/generated/local-mutations.txt}, \cref{tab:mutations}). Every mutation was caught. The first eight are
 \emph{safety} bugs: each one breaks Fig.~3, Fig.~4 or the APPLY rule, and the randomized linearizability check
 catches every one of them, the missed swap counted as an ack only through that check. The last eleven break only
 the engineering rules of \cref{sec:design}, which cost rounds or backoffs but never safety. The randomized check
-does not see those, as expected, and a hand-built schedule catches each of them.
+does not see those, as expected, except the last one through an assertion, and a hand-built schedule catches each
+of them.
 
 \begin{table}[h]
 \centering\small
@@ -725,7 +738,7 @@ Each curve is one (testbed, backend, $n$, workload). Its points, in order of off
 with $N=1,2,4,8,16$ operations in flight, then $2,3,\dots$ client nodes at $N=16$ (up to 6, 4 or 2 for
 $n=1,3,5$), then all of them at $N=32$ and $64$. Clients are added at $N=16$, near the point where one client
 stopped scaling in the local runs, rather than at 64, where each lane's latency is already inflated by the client's
-own queue. The campaign's \code{--depth} moves that rung to the knee that the coarse pass shows on the cluster. The
+own queue. The campaign's \code{-{}-depth} moves that rung to the knee that the coarse pass shows on the cluster. The
 point at $N=1$ is the unloaded latency; the highest throughput along the ladder is the peak.
 
 \paragraph{Metrics.}
@@ -851,8 +864,8 @@ is a quorum fan-out, and a compare-and-swap round emulates the disk's atomic pro
 paper and a practical register needed new ideas: the unbounded history (we compressed it with an idempotent
 tag rule, and showed why the obvious compression is wrong) and the leader oracle (randomized backoff). The
 implementation is verified by adversarial randomized schedules against a linearizability checker, confirmed
-by mutation testing. The benchmark framework runs the assignment's whole grid on the three backends and two
-testbeds with one command each, and turns the result files into the figures of this report. What remains is that
+by mutation testing. The benchmark framework is built to run the assignment's whole grid on the three backends and
+two testbeds with one command each, and turns the result files into the figures of this report. What remains is that
 campaign itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
 predictions, not results.
 

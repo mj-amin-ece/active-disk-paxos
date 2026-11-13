@@ -8,7 +8,7 @@ under 20. Run it in a scratch clone, never in a tree you commit from. Then build
 
     python3 analysis/adp/sweep.py 5000
     cmake --build --preset release --target commpass_protocols_test
-    ./build/release/examples/protocols/commpass_protocols_test --gtest_filter='*RandomizedSchedulesLinearize'
+    ./build/release/examples/protocols/commpass_protocols_test --gtest_filter='ActiveDiskPaxosProtocol.RandomizedSchedulesLinearize'
 
 The report's output is `report/generated/local-sweep.txt`.
 """

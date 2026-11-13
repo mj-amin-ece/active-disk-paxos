@@ -18,4 +18,3 @@ catch-up-always	4	a catch-up on every doomed attempt, not only after a backoff	A
 catch-up-flag-kept	1	the catch-up flag is never cleared: several catch-ups per backoff	ACatchUpComesOncePerBackoff
 refreshes-without-catch-ups	1	the refresh count leaves the catch-ups out	ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy
 doomed-goes-on	7	a doomed attempt still sends its write round	ARetriedWriteIsNotAppliedTwice ASettledHigherRankRefreshesAtOnce AnUnsettledHigherRankAbortsWithoutARefresh RefreshesStopAtTheirCap ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy ACatchUpComesOncePerBackoff RandomizedSchedulesLinearize
-core-restored

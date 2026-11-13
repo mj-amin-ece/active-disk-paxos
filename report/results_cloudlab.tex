@@ -52,7 +52,7 @@ plane have not been run on the cluster yet.
 \centering
 \figorpending{figures/adp-groupl-r320-ranked.pdf}{\linewidth}{%
   Run \code{just tune groupl-r320}, \code{just rdma groupl-r320} and
-  \code{python3 analysis/adp/campaign.py run groupl-r320 --ipoib}: this figure is then
+  \code{python3 analysis/adp/campaign.py run groupl-r320 -{}-ipoib}: this figure is then
   \code{report/figures/adp-groupl-r320-ranked.pdf}, with RDMA over native InfiniBand as a fourth series.}
 \caption{r320: median (solid) and 99th-percentile (dashed) latency against throughput, with RDMA on the
 Ethernet port (RoCE, green) and on the InfiniBand port (yellow).}
