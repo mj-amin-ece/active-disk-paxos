@@ -90,6 +90,7 @@ maps each program to the paper's figure it comes from.
 | `fd` | protocols | the failure detectors, twenty-four flag sets | `fd <flags> <iface> <backend> <hb> <x> <run_s\|die_after_ms> name=ip ...` |
 | `abd_ycsb` | benchmarks | YCSB over a set of registers | `abd_ycsb <iface> <backend> <auto\|message\|onesided> <member\|client> <port> <get_pct> <registers> <zipf\|uniform> <clients> <ops> <warmup> <payload> <dump_dir> name=ip[:port] ...` |
 | `abd_classic` | benchmarks | classic ABD on its own wire protocol | `abd_classic <iface> <backend> <port> <servers> <get_pct> <ops> <warmup> <dump_dir> name=ip[:port] ...` |
+| `adp_ycsb` | benchmarks | Active Disk Paxos, N operations in flight per client | `adp_ycsb <iface> <backend> <member\|client> <port> <get_pct> <registers> <zipf\|uniform> <ranked\|fast> <outstanding> <ops> <warmup> <payload> <dump_dir> name=ip[:port] ...` |
 
 ### The example backend
 
@@ -482,6 +483,25 @@ The first `<servers>` peers host the replica, and every later peer is a client p
 Each client writes the same dump and prints `DSM-RESULT role=c … mode=classic …`.
 Why the classic rule needs its own wire format is on
 [Registers → Building algorithms on top](programming-model/registers.md#building-algorithms-on-top).
+
+`adp_ycsb` benchmarks the Active Disk Paxos register of the distributed systems project, in
+[`active_disk_paxos_core.h`](https://github.com/swystems/commpass/blob/main/examples/protocols/active_disk_paxos_core.h).
+Each replica slot is the ranked register of the paper: a read rank, a write rank, the tag of the value and the value.
+An operation is an rr-read and an rr-write over a majority, both done with compare-and-swap rounds on the message plane.
+A client process keeps `<outstanding>` operations in flight, each on a register of its own, so `<registers>` must be
+at least `<outstanding>`.
+
+| Word | Meaning |
+|---|---|
+| `<ranked\|fast>` | `ranked` is the paper's read, an rr-read and a write-back; `fast` first surveys a majority in one round |
+| `<outstanding>` | the operations this client keeps in flight, 1 to 64 |
+| `<payload>` | the value size in bytes, one of `8`, `16`, `64`, `256`, `488` |
+
+The other words are those of `abd_ycsb`.
+The warm-up lasts `<warmup>` completions and at least 3 s.
+Each client writes the same dump and prints `ADP-RESULT role=c …`, then keeps its load on until it is killed.
+The play is `ansible/commpass/adp_ycsb.yaml` (`just adp-ycsb`), and the campaign of the project is
+`analysis/adp/campaign.py`.
 
 ## The paper's frozen copies
 

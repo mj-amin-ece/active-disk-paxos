@@ -28,6 +28,7 @@ The parser names are relative to `cloudlab/tools/`.
 | `DSM-READY` | `abd` | `records.dsm.parse_ready` |
 | `DSM-PEERS` | `abd` | `records.dsm.parse_peers` |
 | `LOAD-RESULT` | `register_load` | `records.load.parse_result` |
+| `ADP-RESULT` | `adp_ycsb` | `records.common.parse_line` |
 | `FD-CONFIG` | `fd`, the four clean probes | `records.fd.parse` |
 | `FD-DEATH-PLANNED` | `fd` | `records.fd.parse` |
 | `FD-SUSPECT` | `fd` | `records.fd.parse` |
@@ -209,6 +210,48 @@ frame.
 | `p999_us` | µs | the 99.9th percentile |
 
 Consumer: `load.yaml` asserts one `LOAD-RESULT` line on every client.
+
+## Active Disk Paxos (`ADP-RESULT`)
+
+`adp_ycsb` prints one `ADP-RESULT` line per client process, to stdout, after its measured window.
+The window opens after `warmup` completions and at least 3 s of load, and the process keeps its load on after the
+line until it is reaped. The three wall-clock fields let a reader check that every client was loading before any
+window opened.
+The generic parser reads it; it has no typed parser of its own.
+
+| Key | Unit | Meaning |
+|---|---|---|
+| `role` | letter | always `c` |
+| `node` | name | the process that printed the line: its name in the peer list |
+| `backend` | word | the `<backend>` word of the command line |
+| `member_role` | word | always `client`: members print no line |
+| `port` | port | the port of the process |
+| `replicas` | count | the member nodes, which hold the register |
+| `workload` | percent | `<get_pct>`: 100 is only reads, 0 only writes |
+| `registers` | count | the size of the key set |
+| `dist` | word | `zipf` or `uniform` |
+| `reads` | word | `ranked` or `fast`: the read path |
+| `outstanding` | count | the operations the process keeps in flight |
+| `payload` | bytes | the value size |
+| `ops` | count | the measured operations |
+| `warmup` | count | the completions before the window may open; the warm-up also lasts at least 3 s |
+| `gets` | count | the measured reads |
+| `updates` | count | the measured writes |
+| `fast_reads` | count | the reads of the window that ended on their survey |
+| `aborts` | count | the attempts of the window that aborted |
+| `aborts_per_op` | ratio | `aborts` over the operations completed in the window; each abort waited a random backoff |
+| `refreshes_per_op` | ratio | the attempts that restarted at once with a higher rank, because the only higher rank they met was that of a finished operation |
+| `rounds_per_op` | ratio | the compare-and-swap rounds over the operations completed in the window; 2 is the minimum of a ranked operation |
+| `load_start_ms` | ms since the epoch | when the process started its load (the wall clock) |
+| `window_start_ms` | ms since the epoch | when its window opened |
+| `window_end_ms` | ms since the epoch | when its last measured operation completed |
+| `thr_ops_s` | operations per second | the operations completed in the window over its seconds |
+| `p50_us`, `p99_us`, `p999_us` | µs | the percentiles of every measured operation |
+| `get_p50_us`, `get_p99_us`, `get_p999_us` | µs | the same over the reads |
+| `upd_p50_us`, `upd_p99_us`, `upd_p999_us` | µs | the same over the writes |
+
+Consumers: `adp_ycsb.yaml` asserts one `ADP-RESULT` line per client process, and `analysis/adp/campaign.py` reads
+`thr_ops_s`, `aborts_per_op`, `refreshes_per_op`, `rounds_per_op` and the three wall-clock fields.
 
 ## Failure detectors (`FD-*`)
 
