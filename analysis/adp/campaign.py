@@ -262,6 +262,11 @@ def all_loaded(lines: list[dict[str, str]]) -> str:
     return "yes" if max(starts) <= min(windows) else "no"
 
 
+def record_maxima(lines: list[dict[str, str]]) -> list[float]:
+    """The slowest operation of each client record that has the field (an older binary printed none)."""
+    return [float(line["max_us"]) for line in lines if "max_us" in line]
+
+
 def row_of(result_path: Path) -> Row | None:
     """The table row of one result file, or None when it holds no ADP-RESULT line."""
     result = json.loads(result_path.read_text())
@@ -312,7 +317,7 @@ def row_of(result_path: Path) -> Row | None:
         rounds_per_op=rounds,
         source=source,
         loaded=all_loaded(lines),
-        max_us=samples["all"][-1] if samples["all"] else max(float(line.get("max_us", "nan")) for line in lines),
+        max_us=samples["all"][-1] if samples["all"] else max(record_maxima(lines), default=math.nan),
     )
 
 

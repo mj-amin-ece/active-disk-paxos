@@ -1,0 +1,23 @@
+# The safety sweep of the randomized test: analysis/adp/sweep.py 5000, built and run in a scratch clone, once on
+# the core without the catch-up (before) and once on the final core (after). No schedule violated linearizability.
+# min and mean are the operations completed per schedule of 2 500 steps; below20 counts the schedules under 20.
+== before
+SWEEP replicas=1 clients=2 seeds=5000 min=536 mean=585.9 below20=0
+SWEEP replicas=1 clients=4 seeds=5000 min=310 mean=361.0 below20=0
+SWEEP replicas=1 clients=6 seeds=5000 min=219 mean=266.9 below20=0
+SWEEP replicas=3 clients=2 seeds=5000 min=157 mean=177.5 below20=0
+SWEEP replicas=3 clients=4 seeds=5000 min=68 mean=86.6 below20=0
+SWEEP replicas=3 clients=6 seeds=5000 min=38 mean=55.7 below20=0
+SWEEP replicas=5 clients=2 seeds=5000 min=78 mean=94.8 below20=0
+SWEEP replicas=5 clients=4 seeds=5000 min=22 mean=37.2 below20=0
+SWEEP replicas=5 clients=6 seeds=5000 min=8 mean=21.0 below20=1791
+== after
+SWEEP replicas=1 clients=2 seeds=5000 min=538 mean=591.8 below20=0
+SWEEP replicas=1 clients=4 seeds=5000 min=322 mean=371.9 below20=0
+SWEEP replicas=1 clients=6 seeds=5000 min=232 mean=279.3 below20=0
+SWEEP replicas=3 clients=2 seeds=5000 min=153 mean=176.8 below20=0
+SWEEP replicas=3 clients=4 seeds=5000 min=58 mean=82.1 below20=0
+SWEEP replicas=3 clients=6 seeds=5000 min=29 mean=50.0 below20=0
+SWEEP replicas=5 clients=2 seeds=5000 min=72 mean=92.0 below20=0
+SWEEP replicas=5 clients=4 seeds=5000 min=17 mean=31.5 below20=11
+SWEEP replicas=5 clients=6 seeds=5000 min=4 mean=15.9 below20=4249

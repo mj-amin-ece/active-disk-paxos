@@ -494,6 +494,7 @@ TEST(ActiveDiskPaxosProtocol, ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy)
   deliver_all_and_close(cluster, retry, stale);
   ASSERT_EQ(retry.operation->phase(), Operation<Value>::Phase::RANKED_READ) << "a stale retry catches up";
   EXPECT_EQ(retry.operation->catch_ups(), 1U);
+  EXPECT_EQ(retry.operation->refreshes(), 1U) << "a catch-up counts among the immediate restarts";
 
   // `busy` finishes, then starts its next operation at once, without having seen the new rank, and its rr-read lands.
   deliver_all_and_close(cluster, busy, stale);
@@ -516,6 +517,46 @@ TEST(ActiveDiskPaxosProtocol, ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy)
   reader.operation.emplace(false, Value{}, reader.wid, reader.known, reader.floors);
   run_alone(cluster, reader);
   EXPECT_EQ(reader.operation->target().value, 70U);
+}
+
+// One catch-up per backoff. After its catch-up, a retry meets a competitor that started meanwhile with a higher
+// rank and is still in progress. That is a real duel, so the attempt aborts to back off again, not to catch up twice.
+TEST(ActiveDiskPaxosProtocol, ACatchUpComesOncePerBackoff) {
+  Cluster cluster(3);
+  std::vector<Request<Value>> stale;
+  Client busy(2, 3);
+  Client retry(1, 3);
+  busy.operation.emplace(true, Value{1}, busy.wid, busy.known, busy.floors);
+  run_until_write_phase(cluster, busy, stale);
+  retry.operation.emplace(true, Value{70}, retry.wid, retry.known, retry.floors);
+  open_round(retry);
+  deliver_all_and_close(cluster, retry, stale);
+  ASSERT_EQ(retry.operation->phase(), Operation<Value>::Phase::ABORTED);
+
+  // While the retry backs off, `busy` finishes, runs three more writes and starts a fourth.
+  deliver_all_and_close(cluster, busy, stale);
+  for (Value value = 2; value <= 4; ++value) {
+    busy.operation.emplace(true, value, busy.wid, busy.known, busy.floors);
+    run_alone(cluster, busy);
+  }
+  busy.operation.emplace(true, Value{5}, busy.wid, busy.known, busy.floors);
+  run_until_write_phase(cluster, busy, stale);
+
+  // After the backoff the retry is doomed by that operation in progress, and catches up.
+  retry.operation->begin_attempt();
+  open_round(retry);
+  deliver_all_and_close(cluster, retry, stale);
+  ASSERT_EQ(retry.operation->phase(), Operation<Value>::Phase::RANKED_READ);
+  ASSERT_EQ(retry.operation->catch_ups(), 1U);
+
+  // Another client takes a rank above the caught-up one, and its rr-read lands before the retry's next round.
+  Client rival(3, 3);
+  rival.floors.rank_counter = Tag{retry.operation->rank()}.seq() + 1;
+  rival.operation.emplace(true, Value{80}, rival.wid, rival.known, rival.floors);
+  run_until_write_phase(cluster, rival, stale);
+  deliver_all_and_close(cluster, retry, stale);
+  EXPECT_EQ(retry.operation->phase(), Operation<Value>::Phase::ABORTED) << "a second catch-up without a backoff";
+  EXPECT_EQ(retry.operation->catch_ups(), 1U);
 }
 
 // The landing prediction. Each round closes on a majority, and the slow replica's swap lands after that, unread. The
@@ -760,7 +801,8 @@ TEST(ActiveDiskPaxosProtocol, RandomizedSchedulesLinearize) {
       std::size_t completed = 0;
       const std::string_view violation = run_random_schedule(seed, replicas, 4, completed);
       ASSERT_TRUE(violation.empty()) << "replicas " << replicas << " seed " << seed << ": " << violation;
-      // A smoke check of liveness, not a bound: over 5 000 seeds the fewest completions were 17, at 5 replicas.
+      // A smoke check of liveness, not a bound. Over 5 000 seeds with these 4 clients, the fewest completions were
+      // 17, at 5 replicas; with 6 clients they fall to 4.
       ASSERT_GE(completed, 10U) << "replicas " << replicas << " seed " << seed << ": the schedule made no progress";
     }
   }

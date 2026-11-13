@@ -8,9 +8,10 @@ core=examples/protocols/active_disk_paxos_core.h
 cp "$core" /tmp/ablation-core.h
 trap 'cp /tmp/ablation-core.h "$core"' EXIT
 
-# variant <name> <python statement editing the text s>: build adp_ycsb with the edit and keep the binary.
+# variant <name> <python statement editing the text s>: build adp_ycsb with the edit and keep the binary. An edit
+# that changes nothing stops the script: the variant would silently be the final binary.
 variant() {
-  python3 - "$core" "$2" <<'PY'
+  python3 - "$core" "$2" <<'PY' || { echo "ablation: the edit of variant $1 did not apply" >&2; exit 1; }
 import sys
 path, code = sys.argv[1], sys.argv[2]
 s = open(path).read()

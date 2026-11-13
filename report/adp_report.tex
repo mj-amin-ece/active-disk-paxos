@@ -83,9 +83,9 @@ read-then-write over a majority. commpass gives no server-side read-modify-write
 paper's safety guarantees. It does not keep wait-freedom, because a compare-and-swap loop can be overtaken. Two gaps between the paper and a practical read/write register needed new work.
 The paper's operation history is unbounded, and its liveness rests on a leader oracle. We compress the
 history to a $(\mathit{tag},\mathit{value})$ pair with an idempotent apply rule, and we approximate the
-oracle with randomized exponential backoff. The protocol is about 700 lines of C++, comments included. A
-suite of 19 tests combines hand-built schedules with a linearizability checker over 450 randomized adversarial
-schedules. Mutation testing shows that it catches each of the 17 bugs we injected. We also deliver the
+oracle with randomized exponential backoff. The protocol is about 750 lines of C++, comments included. A
+suite of 20 tests combines hand-built schedules with a linearizability checker over 450 randomized adversarial
+schedules. Mutation testing shows that it catches each of the 19 bugs we injected. We also deliver the
 closed-loop benchmark program with $N$ operations in flight per client, an Ansible play, a campaign
 driver over the project's whole grid, and the plotting pipeline. All of it works on UDP, AF\_XDP and
 RDMA. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
@@ -136,12 +136,12 @@ File & Lines & Role \\
 \midrule
 \code{examples/protocols/active\_disk\_paxos\_core.h} & 749 & The protocol: the ranked-register rules (Fig.~3), the fault-tolerant
   ranked register (Fig.~4), the atomic register (Fig.~2), the fast read, the asynchronous driver. \\
-\code{examples/protocols/tests/active\_disk\_paxos\_test.cpp} & 848 & 19 GoogleTest tests: the rules, hand-built schedules, a randomized
+\code{examples/protocols/tests/active\_disk\_paxos\_test.cpp} & 890 & 20 GoogleTest tests: the rules, hand-built schedules, a randomized
   linearizability check, the real driver on a single node. \\
 \code{examples/adp\_ycsb.cpp} & 610 & The benchmark program: members serve; clients run a closed loop with $N$ operations in flight
   and print one \code{ADP-RESULT} record. \\
 \code{ansible/commpass/adp\_ycsb.yaml} & 350 & The play: one load point on a CloudLab experiment (\code{just adp-ycsb}). \\
-\code{analysis/adp/campaign.py} & 560 & The grid of the project (270 runs per testbed, 360 with InfiniBand), resumable runs, the CSV, the figures. \\
+\code{analysis/adp/campaign.py} & 565 & The grid of the project (270 runs per testbed, 360 with InfiniBand), resumable runs, the CSV, the figures. \\
 \code{analysis/adp/local.py} & 163 & The same grid on one Linux host over the loopback. \\
 \code{analysis/adp/\{compare\_abd,contention,ablation,starvation\}.sh} & --- & The local comparison with CAS-ABD, the high-contention run, the ablations of \cref{sec:local} and the starvation runs of \cref{sec:catchup}. \\
 \code{report/} & --- & This report and the script that turns the campaign's CSV into its tables and figures. \\
@@ -434,7 +434,7 @@ The delay is a commpass timer, so the loop keeps serving meanwhile, and an uncon
 backoff is not a leader, though, and it gives no fairness: \cref{sec:catchup} shows a client starved for seconds,
 and the rule that repairs it.
 
-\paragraph{Refresh instead of abort when nobody competes.}
+\subsection{Refresh instead of abort when nobody competes}
 \label{sec:refresh}
 With several clients, most ``conflicts'' are not concurrent at all. Client $A$ last touched key $k$ a while
 ago; client $B$ has operated on $k$ since, with a higher rank; $A$'s fresh rank is still below $B$'s. Its
@@ -449,7 +449,7 @@ the ablation it turns 0.32 aborts per operation, each with a random wait, into 0
 operation (medians of three runs, \cref{tab:local-ablation}). On one host that made no measurable difference to
 the throughput.
 
-\paragraph{Catch-up after a backoff.}
+\subsection{Catch-up after a backoff}
 \label{sec:catchup}
 The refresh does not cover a key that a competitor keeps busy. Take two clients that each keep 8 operations in
 flight on the same 8 registers. A lane that completes on a key re-issues on that same key at once, since every other
@@ -476,9 +476,10 @@ The rule costs work where the starvation used to hide it. On the 8-register run,
 77--93\,kops/s. It is not fair either: in every run one client completes 14 to 16\,\% fewer operations than the
 other and pays about 0.5 more rounds per operation. With 4 and 6 clients on 1024 registers, the top of the
 campaign's ladder, the rule changed nothing measurable: throughput, counters and slowest operation stayed within
-the spread of three runs with it and without it. In the
-randomized simulation it also lowers the operations completed at 5 replicas, from a mean of 37.2 to 31.5 per
-schedule with 4 clients and from 21.0 to 15.9 with 6. A leader (\cref{sec:future}) would remove the duels altogether.
+the spread of three runs with it and without it (\code{report/generated/local-catchup-multiclient.txt}). In the
+randomized simulation it also lowers the operations completed per schedule at 3 and 5 replicas with 4 or more
+clients: from a mean of 86.6 to 82.1 and 55.7 to 50.0 at 3 replicas (4 and 6 clients), from 37.2 to 31.5 and 21.0 to
+15.9 at 5 (raw output: \code{report/generated/local-sweep.txt}). A leader (\cref{sec:future}) would remove the duels altogether.
 
 \subsection{Seeds, and the slow replica}
 \label{sec:seeds}
@@ -585,11 +586,11 @@ checks, point by point, that every client was loading before any window opened (
 \label{sec:tests}
 
 \paragraph{Unit and protocol tests.}
-\code{active\_disk\_paxos\_test.cpp} has 19 tests in three groups.
+\code{active\_disk\_paxos\_test.cpp} has 20 tests in three groups.
 \begin{itemize}[nosep]
   \item \emph{Rules} (5 tests). Fig.~3's conditions hold, the verdicts read the observed slot, APPLY is
     idempotent and absorbs older writes, and the quorum is the majority.
-  \item \emph{Protocol} (12 tests). These drive the \emph{real} \code{Operation} state machine, the one the
+  \item \emph{Protocol} (13 tests). These drive the \emph{real} \code{Operation} state machine, the one the
     handle runs, against in-memory replicas that serve the primitive CAS:
     \begin{itemize}[nosep]
       \item a lone write takes two rounds and a read returns it;
@@ -601,7 +602,8 @@ checks, point by point, that every client was loading before any window opened (
         operation ends two rounds later; an unsettled one (a competitor between its rr-read and its rr-write)
         aborts it; and the refreshes of one operation stop at their cap of four;
       \item the catch-up: a retry after a backoff, doomed by a competitor that keeps the key busy and holds the higher
-        writer id, catches up at once, takes a rank above the competitor's next one, and wins the key;
+        writer id, catches up at once, takes a rank above the competitor's next one, and wins the key; and a second
+        doomed round after that catch-up aborts, since there is one catch-up per backoff;
       \item the landing prediction: with the slow replica rotating, six consecutive operations take exactly two
         rounds each, and the predicted seeds equal the replicas' slots;
       \item a write's tag is above the handle's own last tag, even when no replica shows that tag;
@@ -626,7 +628,7 @@ checks, point by point, that every client was loading before any window opened (
     and batch on the single-node cluster: blocking and asynchronous operations, inline completion that
     starts the next operation, the statistics, and the fast read.
 \end{itemize}
-All 19 pass, built with \code{g++-13} under the toolchain's \code{-Wall -Wextra -Wpedantic -Werror}. The
+All 20 pass, built with \code{g++-13} under the toolchain's \code{-Wall -Wextra -Wpedantic -Werror}. The
 repository's unit tests pass too, except one timing test of the library's loop
 (\code{Loop.ABalanced\allowbreak Timer\allowbreak BlocksThreeQuarters\allowbreak ThenSpins\allowbreak ToItsDeadline}), which fails about one run in ten on our VM:
 its blocking wait oversleeps a 10\,ms margin. The library is unchanged by the project. The lint and the readability
@@ -634,17 +636,19 @@ checks of the repository pass on the changed files. Two paths of the driver have
 test, because they need a multi-node cluster, which the unit tests do not build: the backoff timer and the round
 that fails. The local multi-client runs exercise the backoff (every abort in \cref{tab:local-contention} waits on
 the timer); nothing exercises a failed round. Beyond the shipped test, a sweep of 45\,000 randomized schedules
-(5\,000 seeds for each of 1, 3 and 5 replicas with 2, 4 and 6 clients) found no violation, before and after the
-catch-up of \cref{sec:catchup}. Built with AddressSanitizer and UndefinedBehaviorSanitizer (the \code{asan} preset),
-the 19 tests pass. The benchmark then ran its contended paths under the sanitizers: two clients on 8 registers,
+(5\,000 seeds for each of 1, 3 and 5 replicas with 2, 4 and 6 clients, \code{analysis/adp/sweep.py}) found no
+violation, before and after the catch-up of \cref{sec:catchup} (\code{report/generated/local-sweep.txt}). Built with AddressSanitizer and UndefinedBehaviorSanitizer (the \code{asan} preset),
+the 20 tests pass. The benchmark then ran its contended paths under the sanitizers: two clients on 8 registers,
 with the ranked and the fast read, aborting 0.2 to 0.3 times per operation. That exercises the backoff timer, its
-re-arming, the retries, the refreshes and the catch-ups. No sanitizer reported an error.
+re-arming, the retries, the refreshes and the catch-ups. No sanitizer reported an error
+(\code{report/generated/local-sanitizers.txt}).
 
 \paragraph{Mutation testing.}
-To check that the tests have teeth, we injected 17 bugs, one at a time, into a copy of the final core, rebuilt the
-tests, and ran each of the 19 tests in its own process (\cref{tab:mutations}). Every mutation was caught. The first
-eight are \emph{safety} bugs: each one breaks Fig.~3, Fig.~4 or the APPLY rule, and the randomized linearizability
-check catches every one of them, the missed swap counted as an ack only through that check. The last nine break only
+To check that the tests have teeth, we injected 19 bugs, one at a time, into a copy of the final core, rebuilt the
+tests, and ran each of the 20 tests in its own process (\code{analysis/adp/mutate.py}, raw output
+\code{report/generated/local-mutations.txt}, \cref{tab:mutations}). Every mutation was caught. The first eight are
+\emph{safety} bugs: each one breaks Fig.~3, Fig.~4 or the APPLY rule, and the randomized linearizability check
+catches every one of them, the missed swap counted as an ack only through that check. The last eleven break only
 the engineering rules of \cref{sec:design}, which cost rounds or backoffs but never safety. The randomized check
 does not see those, as expected, and a hand-built schedule catches each of them.
 
@@ -659,7 +663,7 @@ APPLY always installs the write (no tag rule) & 3, including the randomized chec
 rr-write ignores a higher read rank ($x.\rR\le r$ dropped) & 4, including the randomized check \\
 rr-read keeps the last answer, not the highest $\wR$ & 3, including the randomized check \\
 the fast read always accepts its survey & 2, including the randomized check \\
-a failed rr-read swap counts as answered & 2, including the randomized check \\
+a failed rr-read swap counts as answered & 3, including the randomized check \\
 a write picks a new tag on every attempt & 2, including the randomized check \\
 an rr-write swap that missed counts as an ack & 1, the randomized check \\
 an rr-write refusal (nack) is ignored & 4, including the randomized check \\
@@ -668,15 +672,17 @@ an rr-write refusal (nack) is ignored & 4, including the randomized check \\
 a rank ignores the ranks seen on the slots & 2 (the settled refresh, the catch-up) \\
 a tag ignores the handle's own last tag & 1 (the tag floor) \\
 no landing prediction & 1 (the slow replica) \\
-a refresh also past an unsettled slot & 2 (the unsettled abort, the catch-up) \\
+a refresh also past an unsettled slot & 3 (the unsettled abort, both catch-up tests) \\
 refreshes without a cap & 1 (the cap) \\
-no catch-up after a backoff & 1 (the catch-up) \\
+no catch-up after a backoff & 2 (both catch-up tests) \\
 a catch-up only one counter above what it saw & 1 (the catch-up) \\
-a catch-up on every doomed attempt & 3 (the unsettled abort, the cap, the catch-up) \\
-a doomed attempt still sends its write round & 6, including the randomized check$^{*}$ \\
+a catch-up on every doomed attempt & 4 (the unsettled abort, the cap, both catch-up tests) \\
+the catch-up flag is never cleared (several per backoff) & 1 (one catch-up per backoff) \\
+the refresh count leaves the catch-ups out & 1 (the catch-up) \\
+a doomed attempt still sends its write round & 7, including the randomized check$^{*}$ \\
 \bottomrule
 \end{tabularx}
-\caption{Mutation testing of the protocol core: each mutation alone, 19 tests, debug build. $^{*}$The randomized
+\caption{Mutation testing of the protocol core: each mutation alone, 20 tests, debug build. $^{*}$The randomized
 check catches the last one through the assertion that an attempt reaching its rr-write is not doomed.}
 \label{tab:mutations}
 \end{table}

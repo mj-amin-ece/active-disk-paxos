@@ -1,0 +1,21 @@
+20 tests
+apply-always-installs	3	APPLY always installs the write (no tag rule)	ApplyIsIdempotentForWritesAndNeutralForReads ARetriedWriteIsNotAppliedTwice RandomizedSchedulesLinearize
+write-ignores-read-rank	4	rr-write ignores a higher read rank	WriteAcknowledgesIffNoHigherReadAndNoEqualOrHigherWrite VerdictReadsTheObservedSlot AHigherReadRankAbortsALowerWrite RandomizedSchedulesLinearize
+read-keeps-last-answer	3	rr-read keeps the last answer, not the highest write rank	ARetriedWriteIsNotAppliedTwice RandomizedSchedulesLinearize ASurveyThatDisagreesFallsBackToTheRankedRead
+survey-always-accepts	2	the fast read always accepts its survey	RandomizedSchedulesLinearize ASurveyThatDisagreesFallsBackToTheRankedRead
+failed-read-cas-answers	3	a failed rr-read swap counts as answered	AHigherReadRankAbortsALowerWrite ACatchUpComesOncePerBackoff RandomizedSchedulesLinearize
+tag-per-attempt	2	a write picks a new tag on every attempt	ARetriedWriteIsNotAppliedTwice RandomizedSchedulesLinearize
+retry-is-ack	1	an rr-write swap that missed counts as an ack	RandomizedSchedulesLinearize
+nack-ignored	4	an rr-write refusal is ignored	AHigherReadRankAbortsALowerWrite ARetriedWriteIsNotAppliedTwice ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy RandomizedSchedulesLinearize
+rank-ignores-seen	2	a rank ignores the ranks seen on the slots	ASettledHigherRankRefreshesAtOnce ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy
+no-tag-floor	1	a tag ignores the handle's own last tag	AWriteTagIsAboveTheHandlesLastOne
+no-landing-prediction	1	no landing prediction	LandingPredictionKeepsTwoRoundsWithASlowReplica
+refresh-unsettled	3	a refresh also past an unsettled slot	AnUnsettledHigherRankAbortsWithoutARefresh ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy ACatchUpComesOncePerBackoff
+no-refresh-cap	1	refreshes without a cap	RefreshesStopAtTheirCap
+no-catch-up	2	no catch-up after a backoff	ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy ACatchUpComesOncePerBackoff
+catch-up-margin-one	1	a catch-up only one counter above what it saw	ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy
+catch-up-always	4	a catch-up on every doomed attempt, not only after a backoff	AnUnsettledHigherRankAbortsWithoutARefresh RefreshesStopAtTheirCap ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy ACatchUpComesOncePerBackoff
+catch-up-flag-kept	1	the catch-up flag is never cleared: several catch-ups per backoff	ACatchUpComesOncePerBackoff
+refreshes-without-catch-ups	1	the refresh count leaves the catch-ups out	ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy
+doomed-goes-on	7	a doomed attempt still sends its write round	ARetriedWriteIsNotAppliedTwice ASettledHigherRankRefreshesAtOnce AnUnsettledHigherRankAbortsWithoutARefresh RefreshesStopAtTheirCap ARetryCatchesUpWithACompetitorThatKeepsTheKeyBusy ACatchUpComesOncePerBackoff RandomizedSchedulesLinearize
+core-restored

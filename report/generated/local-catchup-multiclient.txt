@@ -1,0 +1,33 @@
+# The catch-up with 4 and 6 clients on 1024 registers, mixed workload, three runs per binary: the final binary
+# (final) and the variant without the catch-up (nocatchup) that analysis/adp/ablation.sh builds. Columns of
+# campaign.py table, the slowest operation (max_us) last.
+== final run 1
+servers,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,loaded,max_us
+1,6,16,218505.00,376.25,1036.34,0.04,0.73,2.92,yes,3017.40
+1,6,64,198038.00,1739.18,6547.80,0.16,0.70,3.22,yes,29132.24
+3,4,64,128309.00,1630.80,6914.68,0.19,0.54,3.38,yes,19230.36
+== final run 2
+servers,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,loaded,max_us
+1,6,16,180958.00,456.84,1257.30,0.04,0.73,2.92,yes,6043.13
+1,6,64,163577.00,1936.14,8505.35,0.16,0.70,3.22,yes,42445.66
+3,4,64,128401.00,1672.55,6587.04,0.18,0.55,3.35,yes,18219.03
+== final run 3
+servers,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,loaded,max_us
+1,6,16,218057.00,378.13,1110.88,0.04,0.73,2.92,yes,2665.97
+1,6,64,170573.00,1874.64,8205.88,0.17,0.70,3.23,yes,45434.00
+3,4,64,123594.00,1738.67,6955.70,0.18,0.55,3.34,yes,24893.71
+== nocatchup run 1
+servers,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,loaded,max_us
+1,6,16,224399.00,379.63,1074.26,0.04,0.73,2.92,yes,2548.26
+1,6,64,178515.00,1821.13,8166.12,0.17,0.69,3.23,yes,49614.88
+3,4,64,124613.00,1731.71,6886.40,0.20,0.53,3.35,yes,24431.10
+== nocatchup run 2
+servers,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,loaded,max_us
+1,6,16,187904.00,386.42,1253.46,0.04,0.73,2.92,yes,2673.64
+1,6,64,179945.00,1827.88,7738.86,0.17,0.69,3.23,yes,50150.82
+3,4,64,127147.00,1643.42,6939.02,0.20,0.53,3.34,yes,22780.52
+== nocatchup run 3
+servers,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,loaded,max_us
+1,6,16,193523.00,380.29,1176.79,0.04,0.73,2.92,yes,2865.97
+1,6,64,190325.00,1777.59,6934.39,0.17,0.69,3.22,yes,34072.02
+3,4,64,128052.00,1698.63,6729.39,0.20,0.53,3.34,yes,23970.99

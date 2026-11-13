@@ -61,7 +61,7 @@ median read latency (4.7 to 2.4\,µs at $n=1$, 8.4 to 4.8 at $n=3$, 17.2 to 7.2 
 
 \paragraph{Latency against throughput.}
 \Cref{fig:local-ranked} is the figure the assignment asks for, drawn by the same code as the CloudLab figures. On
-this host one client stops gaining throughput at 2 to 8 operations in flight: about 340\,kops/s at $n=1$ (300 for
+this host one client stops gaining throughput at 2 to 16 operations in flight: about 340\,kops/s at $n=1$ (300 for
 writes), 130 at $n=3$ and 55 to 64 at $n=5$. Its latency then grows with $N$. A second client at $N=16$ adds throughput at $n=3$ (157 to
 160\,kops/s) and $n=5$ (77 to 79), but not at $n=1$, where it falls to 272 to 302. The two heavier points mostly lose
 throughput while their latency keeps rising, so the curves bend back: their points are in order of offered load,

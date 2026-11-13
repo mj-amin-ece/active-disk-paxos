@@ -331,7 +331,7 @@ class Operation {
   /** The tag of a write, once its first rr-read chose it (0 before, and for a read). */
   [[nodiscard]] std::uint64_t write_tag() const { return m_tag; }
 
-  /** The attempts started so far: 1 plus the aborts. */
+  /** The attempts started so far: 1 plus the aborts, the refreshes and the catch-ups. */
   [[nodiscard]] std::uint64_t attempts() const { return m_attempts; }
 
   /** Whether this operation is a write. */

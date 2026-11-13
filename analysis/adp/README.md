@@ -14,6 +14,8 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 | `contention.sh` | on the loopback, two clients on only 8 registers, with the ranked read and the fast read |
 | `ablation.sh` | on the loopback, the register without its refresh rule, without its catch-up and without its landing prediction |
 | `starvation.sh` | on the loopback, two configurations where a key stays busy, ten runs each: the slowest operation and the window |
+| `mutate.py` | the mutation testing of the core: each mutation alone, every test in a process of its own |
+| `sweep.py` | rewrites the randomized test into a sweep of many seeds, replica counts and client counts (in a scratch clone) |
 
 ## The grid
 

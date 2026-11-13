@@ -1,0 +1,14 @@
+# The sanitizer runs (the asan preset: AddressSanitizer and UndefinedBehaviorSanitizer). The 20 protocol tests
+# passed. Then two clients with 8 operations in flight each, 3 members, 300 operations per client: on 1024 registers
+# with the shipped backoff, and on 8 registers with a backoff window 100 times wider (2 ms to 200 ms, a scratch
+# build), with the ranked and the fast read. On 8 registers with the shipped backoff no record came within 300 s.
+[  PASSED  ] 20 tests.
+== asan, 1024 registers: records=2 after 103 s
+aborts_per_op=0.000 refreshes_per_op=0.155 rounds_per_op=2.201 max_us=4549113.53 aborts_per_op=0.000 refreshes_per_op=0.007 rounds_per_op=2.157 max_us=5603328.24
+  no sanitizer report
+== asan, wide backoff, 8 registers, ranked: records=1 after 243 s
+aborts_per_op=0.308 refreshes_per_op=0.185 rounds_per_op=4.171 max_us=60585888.59
+  no sanitizer report
+== asan, wide backoff, 8 registers, fast: records=2 after 138 s
+aborts_per_op=0.300 refreshes_per_op=0.164 rounds_per_op=2.897 max_us=22667257.16 aborts_per_op=0.212 refreshes_per_op=0.032 rounds_per_op=2.667 max_us=19291759.28
+  no sanitizer report
