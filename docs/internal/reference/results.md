@@ -22,8 +22,8 @@ The Ansible role
 [`ansible/roles/commpass_run/`](https://github.com/swystems/commpass/tree/main/ansible/roles/commpass_run) writes
 the file.
 Its README names its variables and its four entry points: launch, collect, reap and write.
-Seven plays use the role: `vr.yaml`, `dsm.yaml`, `load.yaml`, `abd_ycsb.yaml`, `ukharon.yaml`, `ukharon_fp.yaml`
-and `primitives.yaml`.
+Eight plays use the role: `vr.yaml`, `dsm.yaml`, `load.yaml`, `abd_ycsb.yaml`, `ukharon.yaml`, `ukharon_fp.yaml`,
+`primitives.yaml` and `adp_ycsb.yaml`.
 
 A play given `results_file=<path>` writes the file in its write step:
 
@@ -33,7 +33,7 @@ A play given `results_file=<path>` writes the file in its write step:
 
 A play that fails writes no file, because its assertions run before the write step.
 
-For six of the plays, all but `primitives.yaml`, the scenario matrix passes `results_file` for every cell.
+For six of the plays, all but `primitives.yaml` and `adp_ycsb.yaml` (run by `analysis/adp/campaign.py`), the scenario matrix passes `results_file` for every cell.
 The file sits beside the cell's log and takes its name from the cell:
 `.matrix/<tier>/logs/vr_f_1_udp.json` for `vr f=1 [udp]`.
 

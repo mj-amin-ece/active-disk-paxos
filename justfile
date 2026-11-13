@@ -262,6 +262,41 @@ abd-ycsb preset binary="abd_ycsb" backend="udp" mode="auto" get_pct="95" registe
             + " " + extra
         ))
 
+# Run examples/adp_ycsb: one point of the latency-throughput curve of the Active
+# Disk Paxos register (examples/protocols/active_disk_paxos_core.h). The first
+# `servers` nodes each run one member process. The first `clients` nodes behind
+# them (0 = all of them) run `client_procs` client processes, and each client
+# process keeps `outstanding` operations in flight in a closed loop. `get_pct`
+# is the read share: 100 = only reads, 0 = only writes, 50 = the mix. `reads` is
+# ranked (the paper's read) or fast (a one-round survey first). The afxdp
+# backend needs client_procs=1. `results` saves the result file and
+# `results_dir` fetches the latency dumps, as in `just abd-ycsb`. The sweep over
+# configurations and loads is analysis/adp/campaign.py.
+
+# Run one load point of the Active Disk Paxos register benchmark.
+adp-ycsb preset backend="udp" get_pct="50" servers="3" clients="0" outstanding="1" reads="ranked" registers="64" dist="uniform" ops="20000" warmup="2000" payload="16" client_procs="1" port_base="13400" ipoib="false" results="" results_dir="" timeout="320" nodes="0" extra="": \
+        (_play preset "adp_ycsb.yaml" (
+            "-e backend=" + backend
+            + " -e get_pct=" + get_pct
+            + " -e servers=" + servers
+            + " -e clients=" + clients
+            + " -e outstanding=" + outstanding
+            + " -e reads=" + reads
+            + " -e registers=" + registers
+            + " -e dist=" + dist
+            + " -e ops=" + ops
+            + " -e warmup=" + warmup
+            + " -e payload=" + payload
+            + " -e client_procs=" + client_procs
+            + " -e port_base=" + port_base
+            + " -e use_ipoib=" + ipoib
+            + " -e results_file=" + results
+            + " -e results_dir=" + results_dir
+            + " -e run_timeout=" + timeout
+            + " -e node_count=" + nodes
+            + " " + extra
+        ))
+
 # Run examples/register_load (saturation study of the RAW register primitives)
 # across all inventory nodes. It is the primitive-level complement of `just dsm`,
 # which measures the ABD algorithm and therefore spreads its load over a

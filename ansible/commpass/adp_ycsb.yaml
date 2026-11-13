@@ -1,0 +1,350 @@
+---
+# Run examples/adp_ycsb across the inventory: one point of the
+# latency-throughput curve of the Active Disk Paxos register. It is the
+# abd_ycsb play cut down to one binary, with two more knobs. `outstanding` is
+# the load each client process keeps in flight, and `clients` the number of
+# client hosts that run.
+#
+# Topology. The first `servers` hosts of the run's node list are the members:
+# one member process each, hosting a replica of every register. The hosts
+# after them are the client machines. The first `clients` of those run
+# `client_procs` client processes each (0 = every remaining host). A client
+# process is system::Role::CLIENT: it hosts nothing and is counted in no
+# quorum, so the quorum is servers/2 + 1 whatever the load. The project's
+# shape is node_count=7 with servers 1, 3 or 5, so 6, 4 or 2 client hosts.
+#
+# Load. Each client process keeps `outstanding` operations in flight (closed
+# loop), each on a register of its own, so `registers` must be at least
+# `outstanding`. The offered load of a point is
+# clients x client_procs x outstanding. A sweep grows `outstanding` from 1 on
+# one client host, then adds client hosts once one saturates
+# (analysis/adp/campaign.py drives it).
+#
+# AF_XDP is one process per host: the XSK socket owns the interface queue. So
+# backend=afxdp needs client_procs=1, which is the default here. The in-process
+# `outstanding` is what grows the load on AF_XDP.
+#
+# The orchestration is that of the commpass_run role. Every process starts in
+# the background into its own log. The play waits for one ADP-RESULT line per
+# client process, writes the result file, fetches the latency dumps and reaps
+# every process. No process exits on its own. A client keeps running after its
+# line, so that it does not hand its CPU share back in the middle of the
+# measurement of its neighbours.
+#
+# Variables:
+# - backend: udp|afxdp|rdma|auto.
+# - get_pct: 0-100, the read share. 100 = only reads, 0 = only writes, 50 = the mix.
+# - registers: size of the key set.
+# - dist: zipf|uniform.
+# - reads: ranked|fast. `ranked` is the paper's read, `fast` tries a survey first.
+# - outstanding: operations each client process keeps in flight (1-64).
+# - ops: measured operations per client process.
+# - warmup: unmeasured operations each client process runs first; the program
+#   warms up for at least 3 s whatever it says, and keeps its load on after
+#   its line until the reap, so every client measures under the whole load.
+# - payload: 8|16|64|256|488 bytes.
+# - servers: member hosts, one member process each.
+# - clients: client hosts that run (0 = every host after the members).
+# - client_procs: client processes per client host.
+# - port_base: the members' port and the base of each client host's ports.
+# - dump_dir: node-local directory for the per-operation latency dumps.
+# - results_dir: controller directory the dumps are fetched into; empty = none.
+# - use_ipoib: true on r320 to put the run on the IPoIB plane (`just rdma` first).
+# - run_timeout: seconds a client process may run before the reap.
+# - results_file: controller path of the run's result file; empty = none.
+# - node_count: 0 = every inventory host, n > 0 = the first n hosts.
+
+- hosts: all
+  become: true
+  gather_facts: false
+  # A failed assert stops the play for every host, so the member hosts cannot
+  # write a record whose client results are missing.
+  any_errors_fatal: true
+  vars:
+    # The binary's name fits the 15 characters of a Linux process name: the
+    # reap is `pkill -x`, which matches that name.
+    binary: adp_ycsb
+    backend: udp
+    get_pct: 50
+    registers: 64
+    dist: uniform
+    reads: ranked
+    outstanding: 1
+    ops: 20000
+    warmup: 2000
+    payload: 16
+    servers: 3
+    clients: 0
+    client_procs: 1
+    port_base: 13400
+    dump_dir: /tmp/adp-ycsb
+    results_dir: ""
+    use_ipoib: false
+    results_file: ""
+    run_timeout: 320
+    ipoib_iface: "ibp8s0"
+    # The IPoIB subnet is this experiment's own: abd_ycsb.yaml, rdma.yaml and
+    # dsm.yaml hold the same expression.
+    ipoib_experiment: "{{ inventory_file | default('default') | basename | regex_replace('\\.ya?ml$', '') }}"
+    ipoib_digest: "{{ ipoib_experiment | hash('sha1') }}"
+    ipoib_subnet: "{{ ipoib_plane_subnet | default('10.' ~ (64 + (ipoib_digest[:4] | int(base=16)) % 64) ~ '.' ~ ((ipoib_digest[4:8] | int(base=16)) % 256)) }}"
+    node_count: 0
+    run_nodes: >-
+      {{ (groups['all'] | community.general.version_sort)[:(node_count | int)]
+         if (node_count | int) > 0 else (groups['all'] | community.general.version_sort) }}
+    server_hosts: "{{ run_nodes[:(servers | int)] }}"
+    spare_hosts: "{{ run_nodes[(servers | int):] }}"
+    client_hosts: "{{ spare_hosts[:(clients | int)] if (clients | int) > 0 else spare_hosts }}"
+    # One entry per client process: {name, host, port}, host-major then port.
+    # Built as JSON with a trailing comma trimmed, so no client host still
+    # parses, as [].
+    client_slot_items: >-
+      {% for h in client_hosts %}{% set hi = loop.index0 %}{% for k in range(client_procs | int) %}{"name": "c{{ '%02d' % ((hi * (client_procs | int)) + k + 1) }}", "host": "{{ h }}", "port": {{ (port_base | int) + k }}},{% endfor %}{% endfor %}
+    client_slots: >-
+      {{ ('[' ~ (client_slot_items | default('', true) | trim | regex_replace(',$', '')) ~ ']') | from_json }}
+    my_slots: "{{ client_slots | selectattr('host', 'equalto', inventory_hostname) | list }}"
+    binary_path: "./build/{{ build_preset }}/examples/{{ binary }}"
+    tail_args: "{{ get_pct }} {{ registers }} {{ dist }} {{ reads }} {{ outstanding }} {{ ops }} {{ warmup }} {{ payload }} {{ dump_dir }}"
+    member_cmd: "{{ binary_path }} {{ run_iface }} {{ backend }} member {{ port_base }} {{ tail_args }} {{ peer_args }}"
+    client_cmd_head: "timeout {{ run_timeout }} {{ binary_path }} {{ run_iface }} {{ backend }} client"
+    run_play: adp_ycsb.yaml
+    run_name: "{{ binary }}"
+    # The hosts that run a process: a low load point leaves client hosts idle,
+    # and an idle host has nothing to record. The stale-kill and the reap still
+    # act on every host of the play (run_reap_scope: all).
+    run_hosts: "{{ server_hosts + client_hosts }}"
+    run_reap_scope: all
+    run_variables:
+      binary: "{{ binary }}"
+      backend: "{{ backend }}"
+      get_pct: "{{ get_pct }}"
+      registers: "{{ registers }}"
+      dist: "{{ dist }}"
+      reads: "{{ reads }}"
+      outstanding: "{{ outstanding }}"
+      ops: "{{ ops }}"
+      warmup: "{{ warmup }}"
+      payload: "{{ payload }}"
+      servers: "{{ servers }}"
+      clients: "{{ client_hosts | length }}"
+      client_procs: "{{ client_procs }}"
+      port_base: "{{ port_base }}"
+      use_ipoib: "{{ use_ipoib }}"
+      node_count: "{{ node_count }}"
+  tasks:
+    - name: Assert the run's cluster can seat the split
+      run_once: true
+      assert:
+        that:
+          # Digits only, checked before any `| int`: a typo must not coerce to 0
+          # and run another topology under a green recap.
+          - node_count | string is match('^[0-9]+$')
+          - servers | string is match('^[0-9]+$')
+          - clients | string is match('^[0-9]+$')
+          - client_procs | string is match('^[0-9]+$')
+          - outstanding | string is match('^[0-9]+$')
+          - registers | string is match('^[0-9]+$')
+          - port_base | string is match('^[0-9]+$')
+          - (node_count | int) <= (groups['all'] | length)
+          - (servers | int) >= 1
+          - (client_procs | int) >= 1
+          - (client_hosts | length) >= 1
+          - (clients | int) <= (spare_hosts | length)
+          - (outstanding | int) >= 1 and (outstanding | int) <= 64
+          - (registers | int) >= (outstanding | int)
+          - reads in ['ranked', 'fast']
+          - ((port_base | int) + (client_procs | int) - 1) <= 65535
+          - backend != 'afxdp' or (client_procs | int) == 1
+          # Every process is a member of the cluster and gets a wid: the
+          # register engine caps the cluster at 64.
+          - ((servers | int) + ((client_hosts | length) * (client_procs | int))) <= 64
+        fail_msg: >-
+          need {{ servers }} member hosts plus {{ clients }} client hosts
+          (0 = all) within a cluster of {{ run_nodes | length }} hosts
+          (node_count={{ node_count }}), outstanding ({{ outstanding }}) within
+          1-64 and at most registers ({{ registers }}), reads ranked|fast,
+          backend ({{ backend }}) not afxdp unless client_procs is 1, and at
+          most 64 processes in all
+
+    - name: Detect Linux interface bearing cluster_ip
+      when: inventory_hostname in run_nodes
+      shell: |
+        ip -br addr show | awk -v ip='{{ cluster_ip }}' '
+            $3 ~ "^"ip"/" { print $1; exit }
+        '
+      register: iface_lookup
+      changed_when: false
+      failed_when: iface_lookup.stdout | trim == ''
+
+    - name: Select this node's run interface and run IP (IPoIB plane or cluster LAN)
+      when: inventory_hostname in run_nodes
+      set_fact:
+        run_iface: "{{ ipoib_iface if (use_ipoib | bool) else (iface_lookup.stdout | trim) }}"
+        run_ip: "{{ (ipoib_subnet ~ '.' ~ cluster_ip.split('.')[-1]) if (use_ipoib | bool) else cluster_ip }}"
+
+    - name: Sanity-check {{ ipoib_iface }} bears the expected IPoIB address
+      when: use_ipoib | bool and inventory_hostname in run_nodes
+      shell: |
+        ip -br addr show {{ ipoib_iface }} | grep -q "{{ run_ip }}/24"
+      register: ipoib_ready
+      changed_when: false
+      failed_when: false
+
+    - name: Assert the IPoIB plane is up
+      when: use_ipoib | bool and inventory_hostname in run_nodes
+      assert:
+        that: ipoib_ready.rc == 0
+        fail_msg: >-
+          {{ inventory_hostname }}: {{ ipoib_iface }} does not bear
+          {{ run_ip }}/24 -- run `just rdma <preset>` first
+
+    # Built once and copied to every host, so every process gets the same
+    # list: a process whose list disagreed would be discovered by nobody.
+    - name: Build the peer list (members first, then one entry per client process)
+      run_once: true
+      set_fact:
+        peer_args: >-
+          {% for h in server_hosts %}s{{ loop.index }}={{ hostvars[h].run_ip }}:{{ port_base }} {% endfor %}{% for c in client_slots %}{{ c.name }}={{ hostvars[c.host].run_ip }}:{{ c.port }} {% endfor %}
+
+    - name: Ensure the dump directory exists
+      when: inventory_hostname in client_hosts
+      file:
+        path: "{{ dump_dir }}"
+        state: directory
+        mode: "0755"
+
+    - name: Clear this host's stale latency dumps
+      when: inventory_hostname in client_hosts
+      shell: "rm -f {{ dump_dir }}/{{ item.name }}.csv; true"
+      loop: "{{ my_slots }}"
+      loop_control:
+        label: "{{ item.name }}"
+      changed_when: false
+
+    - name: Name this host's processes (a member in the background; a client host waits for one ADP-RESULT per process)
+      when: inventory_hostname in run_nodes
+      set_fact:
+        run_background_cmds: "{{ [member_cmd] if inventory_hostname in server_hosts else [] }}"
+        run_wait_for: "{{ {'prefix': 'ADP-RESULT', 'count': my_slots | length} if inventory_hostname in client_hosts else {} }}"
+
+    - name: Name this host's client processes (one per port, in slot order)
+      when: inventory_hostname in client_hosts
+      set_fact:
+        run_background_cmds: "{{ run_background_cmds + [client_cmd_head ~ ' ' ~ item.port ~ ' ' ~ tail_args ~ ' ' ~ peer_args] }}"
+      loop: "{{ my_slots }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Launch the member and client processes in the background
+      include_role:
+        name: commpass_run
+        tasks_from: launch
+
+    - name: Collect the client results, then fetch and reap whatever happened
+      block:
+        - name: Wait for this host's client results (one ADP-RESULT per process) and collect every log
+          include_role:
+            name: commpass_run
+            tasks_from: collect
+
+        - name: Wait for this host's latency dumps to land
+          when: inventory_hostname in client_hosts
+          shell: |
+            landed=0
+            for n in {{ my_slots | map(attribute='name') | join(' ') }}; do
+                [ -f {{ dump_dir }}/$n.csv ] && landed=$((landed + 1))
+            done
+            echo $landed
+          register: dump_wait
+          until: (dump_wait.stdout | default('0') | trim | int) >= (my_slots | length)
+          retries: 12
+          delay: 5
+          changed_when: false
+          failed_when: false
+
+        - name: Read each client process's result line (its own log)
+          when: inventory_hostname in client_hosts
+          shell: "grep -h '^ADP-RESULT' {{ item.1 }} 2>/dev/null || true"
+          loop: "{{ my_slots | zip(run_logs | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+          register: client_out
+          changed_when: false
+
+        - name: Show each client process's ADP-RESULT line
+          when: inventory_hostname in client_hosts
+          debug:
+            msg: "{{ item.0.name }}: {{ item.1.stdout_lines | default([]) | select('match', '^ADP-RESULT') | list }}"
+          loop: "{{ my_slots | zip(client_out.results | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+
+        - name: Assert every client process printed an ADP-RESULT line
+          when: inventory_hostname in client_hosts
+          assert:
+            that: (item.1.stdout_lines | default([]) | select('match', '^ADP-RESULT') | list | length) > 0
+            fail_msg: >-
+              {{ inventory_hostname }}/{{ item.0.name }} (port {{ item.0.port }}):
+              no ADP-RESULT line -- the load aborted or never finished. Read
+              {{ item.1.item.1 }} on that host, and the members'
+              {{ run_log_dir }}/{{ binary }}-0.log.
+          loop: "{{ my_slots | zip(client_out.results | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+
+        - name: Collect this host's results by process name
+          when: inventory_hostname in client_hosts
+          set_fact:
+            adp_host_results: >-
+              {{ adp_host_results | default({})
+                 | combine({item.0.name: (item.1.stdout_lines | default([]) | select('match', '^ADP-RESULT') | list)}) }}
+          loop: "{{ my_slots | zip(client_out.results | default([])) | list }}"
+          loop_control:
+            label: "{{ item.0.name }}"
+
+        - name: Build the result map
+          run_once: true
+          set_fact:
+            adp_result_map: "{{ adp_result_map | default({}) | combine(hostvars[item].adp_host_results | default({})) }}"
+          loop: "{{ client_hosts }}"
+
+        - name: Assert the run produced one result line per client process
+          run_once: true
+          assert:
+            that:
+              - (adp_result_map | default({}) | length) == (client_slots | length)
+              - (adp_result_map | default({}) | dict2items | selectattr('value', 'equalto', []) | list | length) == 0
+            fail_msg: >-
+              expected {{ client_slots | length }} client results, collected
+              {{ adp_result_map | default({}) | length }} -- a client host
+              dropped out of the play
+
+        - name: Write the result file
+          include_role:
+            name: commpass_run
+            tasks_from: write
+
+      always:
+        - name: Fetch this host's client latency dumps to the controller
+          when: inventory_hostname in client_hosts and results_dir | length > 0
+          fetch:
+            src: "{{ dump_dir }}/{{ item.name }}.csv"
+            dest: "{{ results_dir }}/"
+            flat: true
+          loop: "{{ my_slots }}"
+          loop_control:
+            label: "{{ item.name }}"
+          ignore_errors: true
+
+        - name: Fetch this host's member log to the controller
+          when: inventory_hostname in server_hosts and results_dir | length > 0 and run_logs is defined
+          fetch:
+            src: "{{ run_logs[0] }}"
+            dest: "{{ results_dir }}/member-logs/{{ inventory_hostname }}.log"
+            flat: true
+          ignore_errors: true
+
+        - name: Reap the {{ binary }} processes
+          include_role:
+            name: commpass_run
+            tasks_from: reap
