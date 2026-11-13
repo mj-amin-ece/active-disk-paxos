@@ -27,8 +27,9 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         # The research papers under algos/ are PDFs of up to a few MB by nature (read-only reference,
-        # AGENTS.md): exempt; everything else keeps the hook's 500 KB bar.
-        exclude: '^algos/.*\.pdf$'
+        # AGENTS.md), and so is the built report of the group project, whose fonts alone pass 500 KB:
+        # exempt; everything else keeps the hook's 500 KB bar.
+        exclude: '^algos/.*\.pdf$|^report/adp_report\.pdf$'
       - id: check-symlinks
       - id: check-executables-have-shebangs
       - id: check-shebang-scripts-are-executable

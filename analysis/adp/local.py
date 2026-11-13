@@ -124,7 +124,7 @@ def run_point(args: argparse.Namespace, servers: int, workload: str, clients: in
         "records": records,
         "raw": {},
     }
-    result_path.write_text(json.dumps(result, indent=1))
+    result_path.write_text(json.dumps(result, indent=1) + "\n")
     thr = sum(float(record["fields"]["thr_ops_s"]) for record in records)
     print(f"{slug}: {thr:.0f} ops/s", flush=True)
 

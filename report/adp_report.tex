@@ -461,18 +461,22 @@ it: the stuck lanes add one sample each, while the free lanes meet nobody. We re
 two configurations (\code{analysis/adp/starvation.sh}, raw output in
 \code{report/generated/local-starvation-\{before,after\}.txt}):
 \begin{itemize}[nosep]
-  \item 3 replicas and the 8 registers above: the slowest operation took 0.6 to 11.8\,s, in 10 of 10 runs;
-  \item 1 replica and two clients with 64 operations in flight each on 64 registers: 3.4 to 23.7\,s, in 6 of 10.
+  \item 3 replicas and the 8 registers above: the slowest operation took 1.2 to 8.3\,s in 8 of 10 runs, and
+    0.3\,s in a ninth;
+  \item 1 replica and two clients with 64 operations in flight each on 64 registers: 2.7 to 76\,s, in 7 of 10.
 \end{itemize}
 The rule: the first doomed round after a backoff \emph{catches up}. The attempt restarts at once, two counters above
 the highest rank it saw. One counter would only tie with the rank the busy client chooses next, and the tie goes to
 the higher writer id. A catch-up is an abort and an immediate retry, so it is safe. There is one per backoff, outside
-the cap of the refreshes. With it, the slowest operation of the same runs took 35 to 58\,ms and 86 to 277\,ms. On the
+the cap of the refreshes. With it, the slowest operation of the same runs took 34 to 68\,ms and 174 to 364\,ms. On the
 grid's own setting, 1024 registers at $2\times64$, the counters stayed within their spread (three runs each).
 
-The rule costs work where the starvation used to hide it. On the 8-register run, aborts rise from about 0.03 to 0.17--0.22
-per operation, rounds from 2.03 to 2.8--3.6, and the throughput of a client falls from 108--128 to 69--92\,kops/s.
-It is not fair either: in every run one client completes about 15\,\% fewer operations than the other. In the
+The rule costs work where the starvation used to hide it. On the 8-register run, aborts rise from about 0.03 to
+0.17--0.19 per operation, rounds from 2.03 to 2.8--3.4, and the throughput of a client falls from 126--128 to
+77--93\,kops/s. It is not fair either: in every run one client completes 14 to 16\,\% fewer operations than the
+other and pays about 0.5 more rounds per operation. With 4 and 6 clients on 1024 registers, the top of the
+campaign's ladder, the rule changed nothing measurable: throughput, counters and slowest operation stayed within
+the spread of three runs with it and without it. In the
 randomized simulation it also lowers the operations completed at 5 replicas, from a mean of 37.2 to 31.5 per
 schedule with 4 clients and from 21.0 to 15.9 with 6. A leader (\cref{sec:future}) would remove the duels altogether.
 
@@ -622,8 +626,11 @@ checks, point by point, that every client was loading before any window opened (
     and batch on the single-node cluster: blocking and asynchronous operations, inline completion that
     starts the next operation, the statistics, and the fast read.
 \end{itemize}
-All 19 pass, built with \code{g++-13} under the toolchain's \code{-Wall -Wextra -Wpedantic -Werror}, and the
-protocol, unit and lint checks of the repository pass on the changed files. Two paths of the driver have no unit
+All 19 pass, built with \code{g++-13} under the toolchain's \code{-Wall -Wextra -Wpedantic -Werror}. The
+repository's unit tests pass too, except one timing test of the library's loop
+(\code{Loop.ABalanced\allowbreak Timer\allowbreak BlocksThreeQuarters\allowbreak ThenSpins\allowbreak ToItsDeadline}), which fails about one run in ten on our VM:
+its blocking wait oversleeps a 10\,ms margin. The library is unchanged by the project. The lint and the readability
+checks of the repository pass on the changed files. Two paths of the driver have no unit
 test, because they need a multi-node cluster, which the unit tests do not build: the backoff timer and the round
 that fails. The local multi-client runs exercise the backoff (every abort in \cref{tab:local-contention} waits on
 the timer); nothing exercises a failed round. Beyond the shipped test, a sweep of 45\,000 randomized schedules
@@ -775,8 +782,8 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
   wall-clock fields that the table checks on every point (\cref{sec:setup}, Metrics).
 \item \textbf{Starvation under a busy key.} With every register busy, a client that completes on a key re-issues
   on it at once, and a client that backed off returns with a stale rank, aborts, and backs off again. Operations
-  took up to 24\,s. \emph{Solution:} the catch-up after a backoff, two counters above the rank seen (slowest
-  operation then 0.3\,s); it costs more aborts and rounds under that contention, and it is not fair
+  took up to 76\,s. \emph{Solution:} the catch-up after a backoff, two counters above the rank seen (slowest
+  operation then 0.4\,s); it costs more aborts and rounds under that contention, and it is not fair
   (\cref{sec:catchup}).
 \item \textbf{Register ids collide.} An id is the 16-bit FNV hash of the name; 1024 names would collide with
   near certainty. \emph{Solution:} the program skips names whose id is taken. The choice is deterministic,
@@ -807,7 +814,12 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
     restarted client would need a fresh writer id or persisted counters.
   \item \textbf{Fairness and tails under a busy key.} The catch-up removed the stalls of seconds we measured, not
     the unfairness: on the 8-register run one client completes about 15\,\% fewer operations than the other, and with
-    two clients on 64 registers at $N=64$ the slowest operation still takes 0.1 to 0.3\,s (\cref{sec:catchup}).
+    two clients on 64 registers at $N=64$ the slowest operation still takes 0.2 to 0.4\,s (\cref{sec:catchup}). The
+    margin of two counters is argued for two clients on a key; we did not measure a key kept busy by more than two.
+  \item \textbf{Measurement edges.} After its window a client writes its latency dump before it goes back to its
+    load. Its lanes drain for that write: about 1\,ms for 20\,000 samples, 24\,ms for 200\,000. A client still
+    in its window then runs a little lighter. The column \code{loaded} compares wall clocks across hosts, so it
+    is only as good as their synchronisation, and a clock step inside a window would fool it.
   \item \textbf{Untested driver paths.} The backoff timer and the failed round have no unit test
     (\cref{sec:tests}).
   \item \textbf{A one-sided variant.} Packing $\langle\rR,\wR,\mathit{val}\rangle$ in 64 bits with small

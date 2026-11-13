@@ -101,16 +101,16 @@ runs, with their range in parentheses where they differ (raw output:
 \paragraph{High contention.}
 \Cref{tab:local-contention} puts two clients with 8 operations in flight each on only 8 registers, a 50/50 mix, so
 every register always has an operation of each client on it. Each client measures 200\,000 operations, and the run
-is repeated three times. Every operation completes, and the slowest took 34 to 52\,ms with the ranked read; before
+is repeated three times. Every operation completes, and the slowest of a run took 39 to 52\,ms with the ranked read; before
 the catch-up of \cref{sec:catchup}, operations of this run stalled for seconds. The cost of the contention is
 real, though. With the ranked read, the attempts abort 0.17 to 0.20 times per operation and refresh about as often,
 and an operation takes 2.8 to 3.4 rounds instead of 2. The clients are not served alike: in every run one completes
 about 15\,\% fewer operations than the other and pays about 0.5 more rounds per operation. The fast read does
-better on every count here, probably because its reads that end on their survey take no rank and abort nobody.
-Operations
-take 2.33 rounds, the read median falls from about 45 to 28\,µs, and the write tail from 620--920 to about
-420--430\,µs (99th percentile). Each client completes about 112\,kops/s, against 76 to 92 with the ranked read,
-and the slowest operation took at most 6.5\,ms.
+better on rounds, throughput and latency here, probably because its reads that end on their survey take no rank and
+abort nobody. Operations take 2.33 rounds, the read median falls from about 45 to 28\,µs, and the write tail from
+620--920 to about 420--430\,µs (99th percentile). Each client completes about 112\,kops/s, against 76 to 92 with
+the ranked read, and the slowest operation took at most 6.5\,ms. Its aborts do not fall alike: one client aborts
+0.18 times per operation, as often as with the ranked read, and the other 0.12.
 
 \begin{table}[h]
 \centering\footnotesize\setlength{\tabcolsep}{4pt}

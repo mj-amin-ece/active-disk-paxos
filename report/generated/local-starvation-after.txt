@@ -1,69 +1,69 @@
 after contention run 1
-  c01 max_us=57989 window_ms=2182 window_ops=200453 ops=200000 aborts=0.171 refresh=0.169 rounds=2.832 thr=91857 p99=620.77
-  c02 max_us=56112 window_ms=2561 window_ops=200936 ops=200000 aborts=0.185 refresh=0.170 rounds=3.326 thr=78456 p99=852.59
+  c01 max_us=30528 window_ms=2209 window_ops=201289 ops=200000 aborts=0.175 refresh=0.171 rounds=2.851 thr=91103 p99=645.50
+  c02 max_us=44373 window_ms=2577 window_ops=200700 ops=200000 aborts=0.188 refresh=0.172 rounds=3.340 thr=77870 p99=858.46
 after contention run 2
-  c01 max_us=31216 window_ms=2217 window_ops=200299 ops=200000 aborts=0.173 refresh=0.170 rounds=2.844 thr=90341 p99=628.65
-  c02 max_us=46892 window_ms=2587 window_ops=200092 ops=200000 aborts=0.187 refresh=0.171 rounds=3.340 thr=77360 p99=859.96
+  c01 max_us=33465 window_ms=2197 window_ops=200401 ops=200000 aborts=0.176 refresh=0.172 rounds=2.853 thr=91212 p99=646.62
+  c02 max_us=43399 window_ms=2567 window_ops=200764 ops=200000 aborts=0.187 refresh=0.171 rounds=3.335 thr=78203 p99=857.88
 after contention run 3
-  c01 max_us=34575 window_ms=2519 window_ops=200675 ops=200000 aborts=0.187 refresh=0.182 rounds=2.902 thr=79654 p99=770.59
-  c02 max_us=35912 window_ms=2851 window_ops=200561 ops=200000 aborts=0.193 refresh=0.174 rounds=3.365 thr=70345 p99=994.03
+  c01 max_us=38437 window_ms=2178 window_ops=200244 ops=200000 aborts=0.170 refresh=0.167 rounds=2.829 thr=91957 p99=624.88
+  c02 max_us=46902 window_ms=2588 window_ops=200254 ops=200000 aborts=0.188 refresh=0.172 rounds=3.346 thr=77375 p99=888.25
 after contention run 4
-  c01 max_us=29532 window_ms=2218 window_ops=200424 ops=200000 aborts=0.175 refresh=0.173 rounds=2.852 thr=90343 p99=668.10
-  c02 max_us=35010 window_ms=2602 window_ops=200952 ops=200000 aborts=0.188 refresh=0.172 rounds=3.345 thr=77242 p99=880.04
+  c01 max_us=28412 window_ms=2243 window_ops=200162 ops=200000 aborts=0.178 refresh=0.175 rounds=2.868 thr=89251 p99=665.04
+  c02 max_us=34213 window_ms=2616 window_ops=200867 ops=200000 aborts=0.188 refresh=0.172 rounds=3.349 thr=76785 p99=894.67
 after contention run 5
-  c01 max_us=33532 window_ms=2183 window_ops=200515 ops=200000 aborts=0.172 refresh=0.170 rounds=2.836 thr=91840 p99=631.39
-  c02 max_us=43904 window_ms=2543 window_ops=200207 ops=200000 aborts=0.183 refresh=0.168 rounds=3.313 thr=78722 p99=841.33
+  c01 max_us=38084 window_ms=2197 window_ops=201394 ops=200000 aborts=0.169 refresh=0.165 rounds=2.821 thr=91682 p99=609.46
+  c02 max_us=38032 window_ms=2575 window_ops=200211 ops=200000 aborts=0.188 refresh=0.173 rounds=3.349 thr=77740 p99=881.46
 after contention run 6
-  c01 max_us=30064 window_ms=2193 window_ops=201479 ops=200000 aborts=0.170 refresh=0.167 rounds=2.828 thr=91886 p99=615.48
-  c02 max_us=54654 window_ms=2581 window_ops=200975 ops=200000 aborts=0.187 refresh=0.173 rounds=3.348 thr=77859 p99=883.08
+  c01 max_us=35553 window_ms=2198 window_ops=200438 ops=200000 aborts=0.171 refresh=0.168 rounds=2.825 thr=91187 p99=635.67
+  c02 max_us=68005 window_ms=2555 window_ops=200191 ops=200000 aborts=0.183 refresh=0.169 rounds=3.307 thr=78347 p99=862.87
 after contention run 7
-  c01 max_us=37253 window_ms=2320 window_ops=200413 ops=200000 aborts=0.184 refresh=0.174 rounds=2.892 thr=86395 p99=696.68
-  c02 max_us=57586 window_ms=2725 window_ops=200031 ops=200000 aborts=0.200 refresh=0.178 rounds=3.413 thr=73418 p99=962.02
+  c01 max_us=34045 window_ms=2201 window_ops=200090 ops=200000 aborts=0.174 refresh=0.170 rounds=2.845 thr=90912 p99=640.33
+  c02 max_us=36937 window_ms=2590 window_ops=200475 ops=200000 aborts=0.188 refresh=0.172 rounds=3.346 thr=77407 p99=900.79
 after contention run 8
-  c01 max_us=45705 window_ms=2290 window_ops=200293 ops=200000 aborts=0.181 refresh=0.174 rounds=2.878 thr=87465 p99=682.89
-  c02 max_us=36676 window_ms=2700 window_ops=200959 ops=200000 aborts=0.196 refresh=0.177 rounds=3.393 thr=74419 p99=946.86
+  c01 max_us=36348 window_ms=2199 window_ops=201153 ops=200000 aborts=0.171 refresh=0.168 rounds=2.832 thr=91474 p99=611.96
+  c02 max_us=40350 window_ms=2576 window_ops=201598 ops=200000 aborts=0.184 refresh=0.169 rounds=3.319 thr=78266 p99=866.50
 after contention run 9
-  c01 max_us=38743 window_ms=2423 window_ops=200047 ops=200000 aborts=0.198 refresh=0.184 rounds=2.962 thr=82562 p99=741.17
-  c02 max_us=32051 window_ms=2925 window_ops=200573 ops=200000 aborts=0.222 refresh=0.190 rounds=3.554 thr=68563 p99=1059.14
+  c01 max_us=43745 window_ms=2223 window_ops=200273 ops=200000 aborts=0.176 refresh=0.173 rounds=2.853 thr=90075 p99=657.96
+  c02 max_us=39059 window_ms=2605 window_ops=202455 ops=200000 aborts=0.186 refresh=0.170 rounds=3.330 thr=77704 p99=847.75
 after contention run 10
-  c01 max_us=39185 window_ms=2189 window_ops=200464 ops=200000 aborts=0.171 refresh=0.168 rounds=2.834 thr=91561 p99=618.52
-  c02 max_us=48866 window_ms=2582 window_ops=200664 ops=200000 aborts=0.188 refresh=0.171 rounds=3.341 thr=77702 p99=854.78
+  c01 max_us=40523 window_ms=2171 window_ops=200848 ops=200000 aborts=0.167 refresh=0.165 rounds=2.808 thr=92502 p99=592.50
+  c02 max_us=33953 window_ms=2520 window_ops=200389 ops=200000 aborts=0.180 refresh=0.167 rounds=3.286 thr=79506 p99=838.96
 after n1-2x64-r64 run 1
-  c01 max_us=206102 window_ms=248 window_ops=44617 ops=20000 aborts=0.139 refresh=0.166 rounds=2.655 thr=180259 p99=223.56
-  c02 max_us=149562 window_ms=246 window_ops=42232 ops=20000 aborts=0.130 refresh=0.128 rounds=2.940 thr=171472 p99=225.02
+  c01 max_us=245073 window_ms=269 window_ops=48470 ops=20000 aborts=0.138 refresh=0.147 rounds=2.648 thr=180276 p99=217.50
+  c02 max_us=207720 window_ms=262 window_ops=44338 ops=20000 aborts=0.134 refresh=0.134 rounds=2.962 thr=169383 p99=212.54
 after n1-2x64-r64 run 2
-  c01 max_us=147694 window_ms=230 window_ops=42520 ops=20000 aborts=0.132 refresh=0.134 rounds=2.617 thr=184493 p99=204.14
-  c02 max_us=218504 window_ms=231 window_ops=38570 ops=20000 aborts=0.137 refresh=0.155 rounds=2.983 thr=166635 p99=206.27
+  c01 max_us=191106 window_ms=228 window_ops=41474 ops=20000 aborts=0.134 refresh=0.130 rounds=2.627 thr=181936 p99=204.92
+  c02 max_us=195165 window_ms=230 window_ops=38886 ops=20000 aborts=0.132 refresh=0.158 rounds=2.947 thr=169032 p99=203.92
 after n1-2x64-r64 run 3
-  c01 max_us=133931 window_ms=197 window_ops=33802 ops=20000 aborts=0.149 refresh=0.165 rounds=2.701 thr=171584 p99=253.72
-  c02 max_us=134456 window_ms=200 window_ops=33731 ops=20000 aborts=0.131 refresh=0.156 rounds=2.951 thr=169012 p99=257.22
+  c01 max_us=172958 window_ms=242 window_ops=42746 ops=20000 aborts=0.141 refresh=0.154 rounds=2.661 thr=176748 p99=235.46
+  c02 max_us=174013 window_ms=240 window_ops=41834 ops=20000 aborts=0.124 refresh=0.111 rounds=2.884 thr=174653 p99=230.87
 after n1-2x64-r64 run 4
-  c01 max_us=173573 window_ms=282 window_ops=51663 ops=20000 aborts=0.134 refresh=0.127 rounds=2.625 thr=183117 p99=205.10
-  c02 max_us=277039 window_ms=282 window_ops=47992 ops=20000 aborts=0.132 refresh=0.129 rounds=2.947 thr=170087 p99=208.94
+  c01 max_us=178371 window_ms=271 window_ops=49862 ops=20000 aborts=0.132 refresh=0.143 rounds=2.616 thr=183844 p99=204.38
+  c02 max_us=201487 window_ms=270 window_ops=44950 ops=20000 aborts=0.136 refresh=0.141 rounds=2.974 thr=166526 p99=205.00
 after n1-2x64-r64 run 5
-  c01 max_us=166919 window_ms=215 window_ops=38840 ops=20000 aborts=0.136 refresh=0.139 rounds=2.637 thr=180342 p99=207.48
-  c02 max_us=199162 window_ms=217 window_ops=37097 ops=20000 aborts=0.130 refresh=0.159 rounds=2.933 thr=170766 p99=209.14
+  c01 max_us=272922 window_ms=376 window_ops=67873 ops=20000 aborts=0.137 refresh=0.138 rounds=2.642 thr=180442 p99=204.54
+  c02 max_us=358766 window_ms=377 window_ops=64402 ops=20000 aborts=0.130 refresh=0.143 rounds=2.931 thr=171001 p99=204.92
 after n1-2x64-r64 run 6
-  c01 max_us=115673 window_ms=193 window_ops=33214 ops=20000 aborts=0.152 refresh=0.151 rounds=2.724 thr=172534 p99=546.19
-  c02 max_us=118491 window_ms=196 window_ops=30925 ops=20000 aborts=0.149 refresh=0.155 rounds=3.113 thr=157875 p99=511.57
+  c01 max_us=156398 window_ms=197 window_ops=36404 ops=20000 aborts=0.132 refresh=0.138 rounds=2.615 thr=184487 p99=200.25
+  c02 max_us=181749 window_ms=195 window_ops=33646 ops=20000 aborts=0.127 refresh=0.161 rounds=2.904 thr=172938 p99=200.96
 after n1-2x64-r64 run 7
-  c01 max_us=152872 window_ms=236 window_ops=40340 ops=20000 aborts=0.152 refresh=0.150 rounds=2.725 thr=171216 p99=406.45
-  c02 max_us=127189 window_ms=236 window_ops=38235 ops=20000 aborts=0.143 refresh=0.149 rounds=3.056 thr=161991 p99=553.11
+  c01 max_us=249407 window_ms=266 window_ops=48583 ops=20000 aborts=0.132 refresh=0.134 rounds=2.619 thr=182641 p99=205.50
+  c02 max_us=222856 window_ms=269 window_ops=44925 ops=20000 aborts=0.133 refresh=0.165 rounds=2.954 thr=167227 p99=206.04
 after n1-2x64-r64 run 8
-  c01 max_us=247167 window_ms=282 window_ops=50019 ops=20000 aborts=0.142 refresh=0.138 rounds=2.670 thr=177372 p99=589.89
-  c02 max_us=268059 window_ms=284 window_ops=47673 ops=20000 aborts=0.133 refresh=0.142 rounds=2.964 thr=167857 p99=503.65
+  c01 max_us=206920 window_ms=254 window_ops=45609 ops=20000 aborts=0.140 refresh=0.160 rounds=2.658 thr=179472 p99=208.46
+  c02 max_us=244584 window_ms=254 window_ops=43227 ops=20000 aborts=0.130 refresh=0.139 rounds=2.932 thr=170492 p99=211.66
 after n1-2x64-r64 run 9
-  c01 max_us=199532 window_ms=263 window_ops=47114 ops=20000 aborts=0.139 refresh=0.147 rounds=2.651 thr=179327 p99=210.35
-  c02 max_us=221695 window_ms=262 window_ops=44387 ops=20000 aborts=0.133 refresh=0.145 rounds=2.955 thr=169370 p99=211.48
+  c01 max_us=239473 window_ms=270 window_ops=48190 ops=20000 aborts=0.141 refresh=0.148 rounds=2.661 thr=178223 p99=207.79
+  c02 max_us=211948 window_ms=266 window_ops=45767 ops=20000 aborts=0.129 refresh=0.134 rounds=2.929 thr=171788 p99=211.58
 after n1-2x64-r64 run 10
-  c01 max_us=85889 window_ms=201 window_ops=29767 ops=20000 aborts=0.194 refresh=0.181 rounds=2.960 thr=148332 p99=4884.11
-  c02 max_us=74363 window_ms=202 window_ops=27295 ops=20000 aborts=0.184 refresh=0.186 rounds=3.445 thr=135140 p99=7433.03
+  c01 max_us=277435 window_ms=364 window_ops=65775 ops=20000 aborts=0.137 refresh=0.140 rounds=2.642 thr=180722 p99=208.79
+  c02 max_us=363652 window_ms=365 window_ops=61667 ops=20000 aborts=0.133 refresh=0.150 rounds=2.961 thr=168845 p99=211.91
 after n3-2x64-r1024 run 1
-  c01 max_us=11703 window_ms=612 window_ops=20097 ops=20000 aborts=0.045 refresh=0.369 rounds=2.807 thr=32840 p99=4777.33
-  c02 max_us=13885 window_ms=582 window_ops=20114 ops=20000 aborts=0.027 refresh=0.222 rounds=2.753 thr=34555 p99=4387.08
+  c01 max_us=5837 window_ms=491 window_ops=20096 ops=20000 aborts=0.034 refresh=0.363 rounds=2.619 thr=40955 p99=3248.77
+  c02 max_us=5664 window_ms=477 window_ops=20093 ops=20000 aborts=0.019 refresh=0.227 rounds=2.599 thr=42151 p99=2839.65
 after n3-2x64-r1024 run 2
-  c01 max_us=6318 window_ms=492 window_ops=20122 ops=20000 aborts=0.033 refresh=0.364 rounds=2.632 thr=40910 p99=2920.83
-  c02 max_us=7259 window_ms=479 window_ops=20113 ops=20000 aborts=0.021 refresh=0.224 rounds=2.615 thr=42017 p99=2891.29
+  c01 max_us=5450 window_ms=486 window_ops=20109 ops=20000 aborts=0.033 refresh=0.362 rounds=2.610 thr=41407 p99=2895.73
+  c02 max_us=5680 window_ms=476 window_ops=20109 ops=20000 aborts=0.021 refresh=0.226 rounds=2.596 thr=42211 p99=2821.02
 after n3-2x64-r1024 run 3
-  c01 max_us=5487 window_ms=482 window_ops=20087 ops=20000 aborts=0.032 refresh=0.358 rounds=2.587 thr=41693 p99=2883.88
-  c02 max_us=5069 window_ms=481 window_ops=20072 ops=20000 aborts=0.022 refresh=0.231 rounds=2.587 thr=41742 p99=2859.96
+  c01 max_us=5897 window_ms=486 window_ops=20084 ops=20000 aborts=0.032 refresh=0.360 rounds=2.612 thr=41322 p99=2895.15
+  c02 max_us=6091 window_ms=482 window_ops=20119 ops=20000 aborts=0.021 refresh=0.234 rounds=2.604 thr=41780 p99=2885.31
