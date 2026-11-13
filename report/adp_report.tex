@@ -134,15 +134,15 @@ experiment, and the analysis tooling that turns result files into the plots of t
 \toprule
 File & Lines & Role \\
 \midrule
-\code{examples/protocols/active\_disk\_paxos\_core.h} & 725 & The protocol: the ranked-register rules (Fig.~3), the fault-tolerant
+\code{examples/protocols/active\_disk\_paxos\_core.h} & 728 & The protocol: the ranked-register rules (Fig.~3), the fault-tolerant
   ranked register (Fig.~4), the atomic register (Fig.~2), the fast read, the asynchronous driver. \\
-\code{examples/protocols/tests/active\_disk\_paxos\_test.cpp} & 633 & 13 GoogleTest tests: the rules, hand-built schedules, a randomized
+\code{examples/protocols/tests/active\_disk\_paxos\_test.cpp} & 785 & 18 GoogleTest tests: the rules, hand-built schedules, a randomized
   linearizability check, the real driver on a single node. \\
-\code{examples/adp\_ycsb.cpp} & 562 & The benchmark program: members serve; clients run a closed loop with $N$ operations in flight
+\code{examples/adp\_ycsb.cpp} & 603 & The benchmark program: members serve; clients run a closed loop with $N$ operations in flight
   and print one \code{ADP-RESULT} record. \\
-\code{ansible/commpass/adp\_ycsb.yaml} & 348 & The play: one load point on a CloudLab experiment (\code{just adp-ycsb}). \\
-\code{analysis/adp/campaign.py} & 507 & The grid of the project (270 runs per testbed, 360 with InfiniBand), resumable runs, the CSV, the figures. \\
-\code{analysis/adp/local.py} & 156 & The same grid on one Linux host over the loopback. \\
+\code{ansible/commpass/adp\_ycsb.yaml} & 350 & The play: one load point on a CloudLab experiment (\code{just adp-ycsb}). \\
+\code{analysis/adp/campaign.py} & 552 & The grid of the project (270 runs per testbed, 360 with InfiniBand), resumable runs, the CSV, the figures. \\
+\code{analysis/adp/local.py} & 163 & The same grid on one Linux host over the loopback. \\
 \code{analysis/adp/\{compare\_abd,contention,ablation\}.sh} & --- & The local comparison with CAS-ABD, the high-contention run and the ablations of \cref{sec:local}. \\
 \code{report/} & --- & This report and the script that turns the campaign's CSV into its tables and figures. \\
 \bottomrule
@@ -440,8 +440,9 @@ nobody is starting a competing operation, and the attempt restarts \emph{at once
 its rr-read landing, also belongs to a finished rr-write, but counts as unsettled; the rule is a heuristic, and that
 case only costs a backoff. A refresh is an abort followed
 by an immediate retry, so it is always safe; it is capped at four per operation. On the local two-client point of
-the ablation it turns about 0.30 aborts per operation, each with a random wait, into 0.04 aborts and 0.27
-refreshes per operation (\cref{tab:local-ablation}).
+the ablation it turns 0.32 aborts per operation, each with a random wait, into 0.03 aborts and 0.30 refreshes per
+operation (medians of three runs, \cref{tab:local-ablation}). On one host that made no measurable difference to
+the throughput.
 
 \subsection{Seeds, and the slow replica}
 \label{sec:seeds}
@@ -450,7 +451,7 @@ first measurement showed more than 2 rounds per operation for a single client, w
 the next operation's CAS to that replica missed and cost a round. The fix predicts that an unanswered CAS of
 the last round \emph{landed}, and uses the slot it installs as the next seed. The fix is safe because a seed
 is only a guess: a wrong one costs a failed compare that returns the true slot. With it, the single-client
-cost is exactly 2.00 rounds per operation. Without it, the ablation measures 2.04 to 2.08
+cost is exactly 2.00 rounds per operation. Without it, the ablation measures 2.01 to 2.05
 (\cref{tab:local-ablation}).
 
 \subsection{An optional fast read}
@@ -530,7 +531,8 @@ three'' asks for. \Cref{sec:future} sketches a one-sided variant.
 A blocking operation steps the loop until it completes, which allows only one operation per process. AF\_XDP
 admits only one process per host, so the assignment's sweep of $N$ outstanding operations needs an
 asynchronous client. The core is therefore a state machine (\code{Operation}) driven by \code{await\_async}
-callbacks. \code{read()}/\code{write()} are thin blocking wrappers, and \code{read\_async}/\code{write\_async}
+callbacks. \code{read()} and \code{write()} are thin blocking wrappers, and \code{read\_async} and
+\code{write\_async}
 complete through a callback on the loop thread. The benchmark keeps $N\le 64$ operations in flight, the
 engine's limit, each on a register of its own, since the engine allows one batch per register per node. A
 completion frees a lane; between two loop steps the driver starts the next operation on every free lane,
@@ -631,8 +633,9 @@ check catches the last one through the assertion that an attempt reaching its rr
 \paragraph{Multi-process runs.}
 On a Linux host, the benchmark ran as 3 member processes plus 1--2 client processes over UDP on the
 loopback. It produced records with 2.00 rounds per operation for one client. Two clients with 8 operations in
-flight each on only 8 registers completed every operation, aborting about 0.04 times per operation
-(\cref{tab:local-contention}). The whole local grid of \cref{sec:local} completed.
+flight each on only 8 registers completed every operation, aborting about 0.03 times per operation with the ranked
+read (\cref{tab:local-contention}). The whole local grid of \cref{sec:local} completed, and on every point every
+client was loading before any window opened.
 
 %=====================================================================================================================
 \section{Experimental setup}
@@ -717,7 +720,7 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
 \item \textbf{Aborts without concurrency.} With several clients, a client's rank for a key is often below the
   rank of another client's \emph{finished} operation on it, so the attempt aborts and backs off for nothing.
   \emph{Solution:} the refresh rule (restart at once when every higher rank sits on a settled slot).
-\item \textbf{The slow replica's stale seed} (2.04 to 2.08 rounds per operation alone, \cref{tab:local-ablation}). \emph{Solution:} predict that the
+\item \textbf{The slow replica's stale seed} (2.01 to 2.05 rounds per operation alone, \cref{tab:local-ablation}). \emph{Solution:} predict that the
   unanswered CAS landed (2.00).
 \item \textbf{Measurement windows that did not overlap.} The first version of the benchmark measured a fixed
   count of operations from each client's own start, then idled. In the review of the project, the two-client
@@ -799,12 +802,14 @@ predictions, not results.
 
 \appendix
 \section{The \code{ADP-RESULT} record}
-One line per client process, e.g.\ (local run):
+One line per client process; this one is the local point $n=3$, mixed, $1\times8$:
 \begin{lstlisting}
 ADP-RESULT role=c node=c01 backend=udp member_role=client port=15403 replicas=3 workload=50
-  registers=1024 dist=uniform reads=ranked outstanding=8 payload=16 ops=5000 warmup=500 gets=...
-  updates=... fast_reads=0 aborts=0 aborts_per_op=0.000 rounds_per_op=2.000 thr_ops_s=...
-  p50_us=... p99_us=... p999_us=... get_p50_us=... upd_p50_us=... (and the other percentiles)
+  registers=1024 dist=uniform reads=ranked outstanding=8 payload=16 ops=20000 warmup=2000
+  gets=10013 updates=9987 fast_reads=0 aborts=0 aborts_per_op=0.000 refreshes_per_op=0.000
+  rounds_per_op=2.000 load_start_ms=1794559312838 window_start_ms=1794559315838
+  window_end_ms=1794559315992 thr_ops_s=129946 p50_us=57.00 p99_us=71.42 p999_us=78.17
+  get_p50_us=57.00 get_p99_us=71.88 get_p999_us=78.00 upd_p50_us=57.00 upd_p99_us=71.12 upd_p999_us=78.12
 \end{lstlisting}
 Every key is documented in \code{docs/internal/reference/records.md}.
 

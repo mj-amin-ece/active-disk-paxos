@@ -1,7 +1,7 @@
 % The analysis: the cost model of the protocol on commpass, and what it predicts for the CloudLab runs. The
 % predictions are marked as such: they are what the CloudLab figures confirm or refute.
 
-\subsection{A cost model of one operation}
+\subsection{A cost model of one operation (a prediction)}
 \label{sec:model}
 Every operation of the paper's protocol, read or write, is one rr-read and one rr-write. In the uncontended case
 each is one round, so an operation costs \textbf{two quorum round trips}. Per round the client sends $n$ CAS
@@ -26,7 +26,7 @@ slot. Three consequences follow.
     round) should halve the read latency and shift the read-only curve to roughly twice the throughput.
 \end{description}
 
-\subsection{Why the backends should differ}
+\subsection{Why the backends should differ (predictions, not measured)}
 \label{sec:backends-why}
 The protocol is identical on the three backends, which differ only in what one round trip costs.
 \begin{itemize}[nosep]
@@ -53,9 +53,9 @@ The protocol is identical on the three backends, which differ only in what one r
 
 \subsection{Contention}
 \label{sec:contention-analysis}
-With 1024 uniformly chosen registers, two in-flight operations rarely share a key. Even so, the multi-client
-points pay one or two extra rounds on a fraction of operations, as the local counters show
-(\cref{sec:local}). The cause is staleness rather than concurrency: another client wrote the key since this
+With 1024 uniformly chosen registers, two in-flight operations rarely share a key. Even so, the two-client local
+points pay 0.5 to 0.8 extra rounds per operation, through about 0.3 refreshes per operation
+(\cref{tab:local-counters}). The cause is staleness rather than concurrency: another client wrote the key since this
 client last did, so the cached seed misses and the rank is behind. That is the price of a client-side CAS
 emulation, where an active disk would apply the procedure server-side in one round whatever the slot held.
 Under a skewed (Zipfian) key choice the same effect becomes real contention: rr-reads of concurrent operations

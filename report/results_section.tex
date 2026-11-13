@@ -24,9 +24,11 @@ read to the ranked read, and the trend with the replica count.
 \paragraph{Rounds per operation.}
 Every single-client point of the ranked protocol costs exactly 2.00 rounds per operation, the minimum: one rr-read
 round, one rr-write round. Reads and writes alike. The fast read costs 1.00 round on the read workload and about
-1.5 on the mixed one, where half the operations are writes. Rounds above these minima appear only with two clients
-(\cref{tab:local-counters}). There, some operations meet a key the other client changed since they last touched
-it: the cached seed misses, and the rank may be behind, which a refresh repairs.
+1.50 on the mixed one, where half the operations are writes. Rounds above these minima appear only with two
+clients (\cref{tab:local-counters}): 2.5 to 2.8 rounds per operation for the ranked protocol, with about 0.3
+refreshes and at most 0.05 aborts per operation. Both clients draw from the same 1024 keys at the same rate, so an
+operation often meets a key that the other client changed since this client last touched it. The cached seed then
+misses, and the rank is behind a finished operation's, which a refresh repairs at the cost of a round.
 
 \begin{table}[h]
 \centering\small
@@ -40,8 +42,8 @@ flight each, 1024 registers).}
 \Cref{tab:local-unloaded} and \cref{fig:local-unloaded} give the latency at one operation in flight. It grows with
 $n$, because each round fans out to every replica and waits for a larger majority. On one host, the replicas also
 share its cores, so $n=5$ is penalised more than it would be on separate machines. Ranked reads and writes cost
-about the same, as the model predicts (\cref{sec:model}): both are two rounds. The fast read cuts the read latency by
-a third to a half.
+about the same, as the model predicts (\cref{sec:model}): both are two rounds. The fast read halves the read
+latency (4.5 to 2.4\,µs at $n=1$, 8.2 to 4.1 at $n=3$, 16.3 to 8.3 at $n=5$).
 
 \begin{table}[h]
 \centering\small
@@ -59,10 +61,14 @@ a third to a half.
 
 \paragraph{Latency against throughput.}
 \Cref{fig:local-ranked} is the figure the assignment asks for, drawn by the same code as the CloudLab figures. On
-this host the throughput stops growing at a few operations in flight. Past that point, more load only adds CPU
-contention between processes, which shows as the zig-zag of the curves: their points are in order of offered load,
-and the throughput they sustain is not monotonic. The knee on a cluster, with one process per machine, is what
-the CloudLab runs measure.
+this host one client stops gaining throughput at 2 to 8 operations in flight (about 120 to 130\,kops/s at $n=3$),
+and its latency then grows with $N$. A second client at $N=16$ adds a little throughput for reads and writes. The
+two heavier points lose throughput while their latency keeps rising, so the curves bend back: their points are in
+order of offered load, and the throughput they sustain is not monotonic. Two causes are plausible, and we did not
+separate them. Five to seven processes compete for the VM's ten vCPUs, and the two-client points pay 0.5 to 0.8
+extra rounds per operation. The knee on a cluster, with one process per machine, is what the CloudLab runs measure.
+The grid ran once, so differences of about 10\,\% between neighbouring points are within the spread that the
+repeated runs below show.
 
 \begin{figure}[p]
 \centering
@@ -75,46 +81,57 @@ All processes share one VM, so the curves stop gaining throughput after a few op
 
 \paragraph{The comparison with ABD.}
 \Cref{tab:local-abd} runs commpass's CAS-ABD (\code{abd\_ycsb}) and our register on the same host, 3 replicas, one
-operation in flight, 64 registers and 16-byte values. Writes cost the same, two rounds in both protocols. The
-ranked read costs about twice ABD's read, because it is a full ORDER. The fast read closes the gap and matches ABD's
-fast read. It still sends a compare-and-swap carrying two slots, where ABD sends a plain read, but on the loopback
+operation in flight, 64 registers and 16-byte values, three times each. Writes take two rounds in both protocols,
+and their medians agree (7.8 against 7.9\,µs). The ranked read costs about twice ABD's read (8.0 against 4.3\,µs),
+because it is a full ORDER: a rank bump and a write-back. The fast read closes the gap and matches ABD's read
+(4.0\,µs). It still sends a compare-and-swap carrying two slots, where ABD sends a plain read, but on the loopback
 that difference does not show.
 
 \begin{table}[h]
 \centering\small
 \IfFileExists{generated/local-abd-comparison.tex}{\input{generated/local-abd-comparison.tex}}{\textit{(table pending)}}
-\caption{Local run: CAS-ABD against Active Disk Paxos, $n=3$, one client, one operation in flight (raw output:
+\caption{Local run: CAS-ABD against Active Disk Paxos, $n=3$, one client, one operation in flight. The median of three
+runs, with their range in parentheses where they differ (raw output:
 \code{report/generated/local-abd-comparison.txt}).}
 \label{tab:local-abd}
 \end{table}
 
 \paragraph{High contention, and a cost of the fast read.}
 \Cref{tab:local-contention} puts two clients with 8 operations in flight each on only 8 registers, a 50/50 mix, so
-nearly every operation collides. With the ranked read, a few percent of the attempts abort and every operation
-completes. With the fast read, the reads get faster, but the aborts rise three- to five-fold and the write tail grows
-several-fold.
-The mechanism: a survey that sees a write in progress disagrees, and its fallback ranked read takes a rank above
-the write's. Its rr-read then aborts that write, which retries after a backoff. Under heavy write contention the
-fast read trades write latency for read latency.
+every register always has an operation in flight. Each client measures 200\,000 operations, and the run is repeated
+three times. With the ranked read, about 3\,\% of the operations abort (0.032 to 0.033 per operation), they cost
+2.03 rounds, and every operation completes. No refresh occurs: every competing rank belongs to an operation in
+progress, so every conflict is a real duel. With the fast read, reads get faster (median 17.5 against 29 to
+30\,µs) and the two clients complete more operations (294 to 305 against 243 to 248\,kops/s). But the aborts about
+double (0.060 to 0.067 per operation), and the write tail grows four- to five-fold (99th percentile 250 to 276
+against 53 to 67\,µs). The protocol suggests a mechanism, which these counters do not isolate. A survey that sees a
+write in progress disagrees, and its fallback ranked read takes a rank above the write's. That rr-read then aborts
+the write, which retries after a backoff. Under heavy write contention the fast read trades write latency for read
+latency.
 
 \begin{table}[h]
 \centering\small
 \IfFileExists{generated/local-contention.tex}{\input{generated/local-contention.tex}}{\textit{(table pending)}}
-\caption{Local run, high contention: 3 replicas, two clients (one row each) with 8 operations in flight on 8
-registers, 50/50 mix. Latencies in µs (raw output: \code{report/generated/local-contention.txt}).}
+\caption{Local run, high contention: 3 replicas, two clients with 8 operations in flight each on 8 registers, 50/50
+mix, three runs per read path. Each row is one run: the counters and latencies are the mean of the two clients, the
+throughput their sum. Latencies in µs (raw output: \code{report/generated/local-contention.txt}).}
 \label{tab:local-contention}
 \end{table}
 
 \paragraph{Ablations.}
 \Cref{tab:local-ablation} switches off the two engineering fixes of \cref{sec:design} one at a time, on $n=3$ with
-the mix. Without the refresh, the two-client point aborts about 0.3 times per operation, and each abort waits for a
-backoff. With it, almost all of those become immediate refreshes. Without the landing prediction, a single client
-pays more than the minimum of 2.00 rounds per operation, because the slowest replica's seed goes stale.
+the mix, three runs each. Without the refresh, the two-client point aborts 0.32 times per operation (median), and
+each abort waits for a backoff. With it, almost all of those become immediate refreshes: 0.03 aborts and 0.30
+refreshes per operation. Without the landing prediction, a single client pays 2.01 to 2.05 rounds per operation
+instead of 2.00, because the slowest replica's seed goes stale. Neither fix shows in the throughput or the median
+latency on this host, where the ranges of the variants overlap. The fixes remove protocol work (backoffs, rounds),
+and whether that work matters is a question for the cluster, where the CPU is not shared.
 
 \begin{table}[h]
-\centering\small
+\centering\footnotesize\setlength{\tabcolsep}{4pt}
 \IfFileExists{generated/local-ablation.tex}{\input{generated/local-ablation.tex}}{\textit{(table pending)}}
-\caption{Local run, ablations on $n=3$, mixed workload (raw output: \code{report/generated/local-ablation.txt}).}
+\caption{Local run, ablations on $n=3$, mixed workload: the median of three runs, with the range of the runs in
+parentheses where they differ (raw output: \code{report/generated/local-ablation.txt}).}
 \label{tab:local-ablation}
 \end{table}
 
