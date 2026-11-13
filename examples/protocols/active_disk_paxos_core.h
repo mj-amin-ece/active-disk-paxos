@@ -182,6 +182,12 @@ struct Request {
  * write rank is above its read rank also belongs to a finished rr-write, but counts as unsettled. The rule is a
  * heuristic, and that case only costs a backoff. A refresh is an abort and an immediate retry, so it is always safe;
  * `MAX_REFRESHES` bounds it per operation.
+ *
+ * An attempt that follows a backoff chose its rank from a view one backoff old. A competitor that kept operating on
+ * the key meanwhile has moved its ranks past it, so the attempt is doomed before it duels anyone. Backing off again
+ * would starve it for as long as the competitor keeps the key busy. The first doomed round after a backoff therefore
+ * catches up: the attempt restarts at once, `CATCH_UP_MARGIN` counters above the highest rank it saw. That is above
+ * the rank a competitor that has not seen it yet chooses next. One catch-up per backoff, outside `MAX_REFRESHES`.
  */
 template<typename T>
 class Operation {
@@ -191,6 +197,9 @@ class Operation {
 
   /** The most refreshes of one operation; past them, a doomed attempt aborts and backs off. */
   static constexpr std::uint64_t MAX_REFRESHES = 4;
+
+  /** How far above the highest rank counter it saw a catch-up chooses: past a competitor's next choice too. */
+  static constexpr std::uint64_t CATCH_UP_MARGIN = 2;
 
   /**
    * A read (`is_write` false) or a write of `value`, over `known.size()` replicas, under writer id `wid`. `known` holds
@@ -210,9 +219,13 @@ class Operation {
     begin_attempt();
   }
 
-  /** Start an attempt with a rank above every rank this handle chose or saw. */
-  void begin_attempt() {
-    const std::uint64_t counter = std::max(m_floors.rank_counter, m_floors.seen_rank_counter) + 1;
+  /**
+   * Start an attempt with a rank `margin` counters above every rank this handle chose or saw. An attempt started after
+   * an abort follows a backoff, and may catch up once (\see Operation).
+   */
+  void begin_attempt(std::uint64_t margin = 1) {
+    m_after_backoff = m_phase == Phase::ABORTED;
+    const std::uint64_t counter = std::max(m_floors.rank_counter, m_floors.seen_rank_counter) + margin;
     m_floors.rank_counter = counter;
     m_rank = Tag::make(counter, m_wid).raw;
     m_phase = Phase::RANKED_READ;
@@ -268,7 +281,10 @@ class Operation {
    */
   void end_round() {
     if (m_phase == Phase::RANKED_READ && doomed()) {
-      if (settled_competition() && m_refreshes < MAX_REFRESHES) {
+      if (m_after_backoff) {
+        ++m_catch_ups;
+        begin_attempt(CATCH_UP_MARGIN);
+      } else if (settled_competition() && m_refreshes < MAX_REFRESHES) {
         ++m_refreshes;
         begin_attempt();
       } else {
@@ -324,8 +340,11 @@ class Operation {
   /** Whether this read ended on its survey, in one round trip. */
   [[nodiscard]] bool fast() const { return m_fast; }
 
-  /** The attempts that restarted at once, past an old rank of a settled slot. */
-  [[nodiscard]] std::uint64_t refreshes() const { return m_refreshes; }
+  /** The attempts that restarted at once: the refreshes past a settled slot and the catch-ups after a backoff. */
+  [[nodiscard]] std::uint64_t refreshes() const { return m_refreshes + m_catch_ups; }
+
+  /** Of those, the catch-ups after a backoff. */
+  [[nodiscard]] std::uint64_t catch_ups() const { return m_catch_ups; }
 
  private:
   /** Whether a known slot shows a rank above the attempt's: that replica refuses its rr-write whenever it answers. */
@@ -487,6 +506,8 @@ class Operation {
   bool m_survey_agrees{true};
   bool m_fast{false};
   std::uint64_t m_refreshes{0};
+  std::uint64_t m_catch_ups{0};
+  bool m_after_backoff{false};
 };
 
 /** The window of the first retry after an abort: about one round trip of a datacenter LAN. */
@@ -508,7 +529,7 @@ struct Statistics {
   std::uint64_t fast_reads{0};  ///< of which reads that ended on their survey
   std::uint64_t attempts{0};    ///< ranked attempts started: operations not ended by a survey, aborts and refreshes
   std::uint64_t aborts{0};      ///< attempts aborted, each followed by a backoff
-  std::uint64_t refreshes{0};   ///< attempts restarted at once past an old rank (\see Operation)
+  std::uint64_t refreshes{0};   ///< attempts restarted at once: refreshes and catch-ups (\see Operation)
   std::uint64_t rounds{0};      ///< compare-and-swap rounds issued
 };
 
