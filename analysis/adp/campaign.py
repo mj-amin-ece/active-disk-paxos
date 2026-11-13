@@ -351,7 +351,7 @@ def command_table(args: argparse.Namespace) -> int:
 
 def write_rows(target: TextIO, rows: list[Row]) -> None:
     """The CSV of `rows` on `target`, floats with two decimals."""
-    writer = csv.DictWriter(target, fieldnames=list(asdict(rows[0]).keys()))
+    writer = csv.DictWriter(target, fieldnames=list(asdict(rows[0]).keys()), lineterminator="\n")
     writer.writeheader()
     for row in rows:
         writer.writerow(

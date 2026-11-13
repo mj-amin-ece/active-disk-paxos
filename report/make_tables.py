@@ -311,7 +311,9 @@ def main() -> int:
     merged = GENERATED / "all.csv"
     with merged.open("w", newline="") as handle:
         # The union of the columns, in order: a CSV of an older campaign may lack the newer ones.
-        writer = csv.DictWriter(handle, fieldnames=list(dict.fromkeys(key for row in rows for key in row)))
+        writer = csv.DictWriter(
+            handle, fieldnames=list(dict.fromkeys(key for row in rows for key in row)), lineterminator="\n"
+        )
         writer.writeheader()
         writer.writerows(rows)
     return campaign.main_with(["plot", str(merged), str(FIGURES)])
