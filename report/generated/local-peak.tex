@@ -1,0 +1,26 @@
+\begin{tabular}{@{}llrlrrrr@{}}
+\toprule
+Backend & Reads & $n$ & Workload & Peak (kops/s) & At load & p50 (µs) & p99 (µs) \\
+\midrule
+UDP & fast & 1 & read & 401.7 & 1$\times$64 & 148.9 & 308.6 \\
+UDP & fast & 1 & mixed & 302.6 & 1$\times$4 & 8.7 & 83.8 \\
+\addlinespace[2pt]
+UDP & fast & 3 & read & 281.0 & 2$\times$64 & 395.4 & 972.1 \\
+UDP & fast & 3 & mixed & 122.4 & 2$\times$64 & 787.1 & 3625.9 \\
+\addlinespace[2pt]
+UDP & fast & 5 & read & 190.9 & 2$\times$64 & 650.5 & 1458.5 \\
+UDP & fast & 5 & mixed & 104.6 & 2$\times$64 & 1040.7 & 3774.1 \\
+\addlinespace[2pt]
+UDP & ranked & 1 & read & 224.3 & 1$\times$32 & 129.4 & 220.1 \\
+UDP & ranked & 1 & write & 258.7 & 1$\times$64 & 210.6 & 526.6 \\
+UDP & ranked & 1 & mixed & 264.5 & 1$\times$32 & 99.7 & 297.2 \\
+\addlinespace[2pt]
+UDP & ranked & 3 & read & 100.8 & 1$\times$16 & 149.6 & 227.2 \\
+UDP & ranked & 3 & write & 103.5 & 2$\times$64 & 1094.5 & 2986.8 \\
+UDP & ranked & 3 & mixed & 137.8 & 2$\times$64 & 865.2 & 2424.6 \\
+\addlinespace[2pt]
+UDP & ranked & 5 & read & 73.7 & 2$\times$64 & 1547.2 & 4215.2 \\
+UDP & ranked & 5 & write & 77.0 & 2$\times$64 & 1495.9 & 3912.7 \\
+UDP & ranked & 5 & mixed & 70.0 & 2$\times$64 & 1521.6 & 5922.4 \\
+\bottomrule
+\end{tabular}

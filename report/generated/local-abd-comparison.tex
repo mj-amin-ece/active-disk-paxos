@@ -1,0 +1,16 @@
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+Workload & Protocol & Rounds/op & p50 (µs) & p99 (µs) & ops/s \\
+\midrule
+read & CAS-ABD (\code{abd\_ycsb}) & -- & 5.21 & 10.79 & 169233 \\
+read & ADP, ranked read & 2.000 & 10.29 & 46.88 & 82304 \\
+read & ADP, fast read & 1.000 & 5.58 & 22.62 & 147840 \\
+\addlinespace[2pt]
+write & CAS-ABD (\code{abd\_ycsb}) & -- & 7.79 & 15.71 & 120099 \\
+write & ADP, ranked read & 2.000 & 9.92 & 36.46 & 86469 \\
+\addlinespace[2pt]
+mixed & CAS-ABD (\code{abd\_ycsb}) & -- & 9.17 & 17.21 & 118024 \\
+mixed & ADP, ranked read & 2.000 & 10.12 & 17.83 & 90030 \\
+mixed & ADP, fast read & 1.502 & 9.42 & 17.58 & 117995 \\
+\bottomrule
+\end{tabular}

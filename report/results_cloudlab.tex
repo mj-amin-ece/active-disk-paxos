@@ -1,0 +1,75 @@
+% The CloudLab part of the results: every figure and table is included when report/make_tables.py has written it
+% from the campaign's CSV, and a box marks it as pending otherwise. No number of this section is typed by hand.
+
+\subsection{CloudLab: xl170 (Utah)}
+\label{sec:xl170}
+
+\IfFileExists{figures/adp-groupl-xl170-ranked.pdf}{}{%
+\begin{keypoint}[Not measured yet]
+This version of the report has \textbf{no xl170 measurement}. The campaign has not been run on the cluster, and the
+play \code{adp\_ycsb.yaml} has not yet run against a real CloudLab inventory: only its syntax, its variables and
+its command lines were checked. The boxes below mark where the figures and tables go; \code{make\_tables.py} fills
+them from the campaign's CSV.
+\end{keypoint}}
+
+\begin{figure}[H]
+\centering
+\figorpending{figures/adp-groupl-xl170-ranked.pdf}{\linewidth}{%
+  Run \code{python3 analysis/adp/campaign.py run groupl-xl170}, then \code{campaign.py table} and
+  \code{report/make\_tables.py}: this figure is then
+  \code{report/figures/adp-groupl-xl170-ranked.pdf}, the latency against throughput of the three backends for
+  every workload and member count.}
+\caption{xl170: median (solid) and 99th-percentile (dashed) latency against throughput; rows are the
+workloads, columns the member counts, colours the backends (UDP blue, AF\_XDP orange, RDMA green).}
+\label{fig:xl170}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\figorpending{figures/adp-groupl-xl170-unloaded.pdf}{0.95\linewidth}{%
+  The unloaded latency ($N=1$) against the member count, from the same run.}
+\caption{xl170: unloaded median latency against the number of replicas.}
+\label{fig:xl170-unloaded}
+\end{figure}
+
+\IfFileExists{generated/groupl-xl170-peak.tex}{%
+\begin{table}[H]\centering\small\input{generated/groupl-xl170-peak.tex}
+\caption{xl170: peak throughput of each curve, and the latency at the peak.}\end{table}}{}
+\IfFileExists{generated/groupl-xl170-unloaded.tex}{%
+\begin{table}[H]\centering\small\input{generated/groupl-xl170-unloaded.tex}
+\caption{xl170: latency (µs) at one operation in flight.}\end{table}}{}
+
+\subsection{CloudLab: r320 (Apt)}
+\label{sec:r320}
+
+\IfFileExists{figures/adp-groupl-r320-ranked.pdf}{}{%
+\begin{keypoint}[Not measured yet]
+As for the xl170, this version has \textbf{no r320 measurement}: the campaign, the AF\_XDP tuning and the IPoIB
+plane have not been run on the cluster yet.
+\end{keypoint}}
+
+\begin{figure}[H]
+\centering
+\figorpending{figures/adp-groupl-r320-ranked.pdf}{\linewidth}{%
+  Run \code{just tune groupl-r320}, \code{just rdma groupl-r320} and
+  \code{python3 analysis/adp/campaign.py run groupl-r320 --ipoib}: this figure is then
+  \code{report/figures/adp-groupl-r320-ranked.pdf}, with RDMA over native InfiniBand as a fourth series.}
+\caption{r320: median (solid) and 99th-percentile (dashed) latency against throughput, with RDMA on the
+Ethernet port (RoCE, green) and on the InfiniBand port (yellow).}
+\label{fig:r320}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\figorpending{figures/adp-groupl-r320-unloaded.pdf}{0.95\linewidth}{%
+  The unloaded latency against the member count, from the same run.}
+\caption{r320: unloaded median latency against the number of replicas.}
+\label{fig:r320-unloaded}
+\end{figure}
+
+\IfFileExists{generated/groupl-r320-peak.tex}{%
+\begin{table}[H]\centering\small\input{generated/groupl-r320-peak.tex}
+\caption{r320: peak throughput of each curve, and the latency at the peak.}\end{table}}{}
+\IfFileExists{generated/groupl-r320-unloaded.tex}{%
+\begin{table}[H]\centering\small\input{generated/groupl-r320-unloaded.tex}
+\caption{r320: latency (µs) at one operation in flight.}\end{table}}{}

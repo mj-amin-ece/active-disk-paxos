@@ -1,0 +1,811 @@
+% Active Disk Paxos on commpass: the project summary and report of group L.
+% Build: `latexmk -pdf adp_report.tex` inside report/ (or `make -C report`). The figures and tables under
+% report/generated/ are written by report/make_tables.py from the campaign's CSV; the CloudLab figures are picked up
+% from report/figures/ when they exist, and a box marks them as pending otherwise.
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs,multirow,tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,fit,shapes.geometric}
+\usepackage{algorithm}
+\usepackage[noend]{algpseudocode}
+\usepackage{listings}
+\usepackage{enumitem}
+\usepackage{caption,subcaption}
+\usepackage{float}
+\usepackage{placeins}
+\usepackage[most]{tcolorbox}
+\usepackage{siunitx}
+\usepackage{fancyhdr}
+\usepackage[hidelinks]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+
+\definecolor{udpblue}{HTML}{2A78D6}
+\definecolor{xdporange}{HTML}{EB6834}
+\definecolor{rdmaaqua}{HTML}{1BAF7A}
+\definecolor{ibyellow}{HTML}{EDA100}
+\definecolor{inkmuted}{HTML}{52514E}
+\definecolor{boxline}{HTML}{C9C8C2}
+
+\lstset{basicstyle=\ttfamily\small,columns=fullflexible,keepspaces=true,frame=single,rulecolor=\color{boxline},
+  breaklines=true,xleftmargin=2pt,xrightmargin=2pt,showstringspaces=false}
+
+\newtcolorbox{keypoint}[1][]{colback=white,colframe=boxline,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,
+  bottom=4pt,fonttitle=\bfseries\small,coltitle=black,colbacktitle=black!4,title=#1}
+\newtcolorbox{pending}{colback=black!3,colframe=boxline,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt}
+
+\newtheorem{claim}{Claim}
+\newcommand{\rR}{\mathit{rR}}
+\newcommand{\wR}{\mathit{wR}}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\figorpending}[3]{%
+  \IfFileExists{#1}{\includegraphics[width=#2]{#1}}{%
+    \begin{pending}\small\textbf{Pending CloudLab run.} #3\end{pending}}}
+
+\pagestyle{fancy}
+\fancyhf{}
+\lhead{\small Active Disk Paxos on commpass}
+\rhead{\small Distributed Systems 26/27 --- Group L}
+\cfoot{\thepage}
+
+\title{\textbf{Active Disk Paxos on commpass}\\[4pt]
+  \large Project summary and report --- Distributed Systems 26/27, Group L}
+\author{Group L}
+\date{\today}
+
+\begin{document}
+\maketitle
+\thispagestyle{empty}
+
+\begin{abstract}
+\noindent
+\textbf{Status of this version: it contains no CloudLab measurement.} The campaign on the xl170 and r320 clusters
+has not been run yet, and its Ansible play has never run against a real CloudLab inventory. Every number below comes
+from one Linux VM over the loopback. Those runs check the protocol and the pipeline, but they measure no backend.
+
+\smallskip\noindent
+This report summarises the final project of group L. We implemented \emph{Active Disk Paxos}
+(Chockler and Malkhi, \emph{Distributed Computing}, 2005) as a linearizable read/write register on
+\emph{commpass}, a C++23 framework for distributed coordination protocols over kernel-bypass
+networking. The protocol builds a fault-tolerant \emph{ranked register} out of $n$ replica slots that
+support a read-modify-write, and emulates an atomic object on top of it with a Paxos-style
+read-then-write over a majority. commpass gives no server-side read-modify-write. It exposes only the
+\code{read}, \code{write} and \code{cas} primitives of one replica's slot. We therefore emulate each
+``active disk'' procedure with compare-and-swap rounds, and we prove that the emulation keeps the
+paper's guarantees. Two gaps between the paper and a practical read/write register needed new work.
+The paper's operation history is unbounded, and its liveness rests on a leader oracle. We compress the
+history to a $(\mathit{tag},\mathit{value})$ pair with an idempotent apply rule, and we approximate the
+oracle with randomized exponential backoff. The protocol is about 700 lines of C++, comments included. A
+suite of 18 tests combines hand-built schedules with a linearizability checker over 450 randomized adversarial
+schedules. Mutation testing shows that it catches each of the 14 bugs we injected. We also deliver the
+closed-loop benchmark program with $N$ operations in flight per client, an Ansible play, a campaign
+driver over the project's whole grid, and the plotting pipeline. All of it works on UDP, AF\_XDP and
+RDMA. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
+pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is ready to run, one command per
+testbed, and its figures slot into this document automatically.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================================================================
+\section{The project at a glance}
+\label{sec:glance}
+
+\paragraph{What we were asked to do.}
+The course project (\code{DS\_PROJECT.md}) asks each group to implement one shared-memory consensus-based
+register protocol with commpass's \emph{shared memory API} (the register primitives), and to benchmark it
+on real datacenter hardware on CloudLab. Group D has Disk Paxos (Gafni and Lamport~\cite{gl03}). Group L, ours,
+has \textbf{Active Disk Paxos} (Chockler and Malkhi~\cite{cm05}). The deliverables are:
+\begin{enumerate}[nosep]
+  \item the implementation of the protocol on the register API;
+  \item the benchmarking framework, files and scripts;
+  \item a PDF report: objectives and protocol, experimental setup, results and a scientific analysis.
+\end{enumerate}
+The benchmark grid is fixed by the assignment:
+\begin{itemize}[nosep]
+  \item \textbf{backends}: UDP, AF\_XDP and RDMA (RoCE on the Ethernet LAN; on the r320 also native InfiniBand);
+  \item \textbf{hardware}: CloudLab xl170 and r320;
+  \item \textbf{replica count}: 1 (no fault tolerance), 3 and 5 member nodes out of 7, the other 6, 4 or 2 nodes
+    being client nodes;
+  \item \textbf{workloads}: only reads, only writes of random values, and 50\,\% reads and 50\,\% writes.
+\end{itemize}
+Each configuration is one latency--throughput curve. The curve is measured in a closed loop: a client
+keeps $N$ operations outstanding, $N$ is swept from 1 upwards, and client nodes are added when one client
+saturates. The y axis shows the median and the 99th-percentile latency; the x axis shows the sustained
+throughput.
+
+\paragraph{What we delivered.}
+\Cref{tab:files} lists the files. In one sentence: a tested protocol core, a benchmark program that runs
+unchanged on the three backends, the orchestration that runs one point or the whole grid on a CloudLab
+experiment, and the analysis tooling that turns result files into the plots of this report.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}lrX@{}}
+\toprule
+File & Lines & Role \\
+\midrule
+\code{examples/protocols/active\_disk\_paxos\_core.h} & 725 & The protocol: the ranked-register rules (Fig.~3), the fault-tolerant
+  ranked register (Fig.~4), the atomic register (Fig.~2), the fast read, the asynchronous driver. \\
+\code{examples/protocols/tests/active\_disk\_paxos\_test.cpp} & 633 & 13 GoogleTest tests: the rules, hand-built schedules, a randomized
+  linearizability check, the real driver on a single node. \\
+\code{examples/adp\_ycsb.cpp} & 562 & The benchmark program: members serve; clients run a closed loop with $N$ operations in flight
+  and print one \code{ADP-RESULT} record. \\
+\code{ansible/commpass/adp\_ycsb.yaml} & 348 & The play: one load point on a CloudLab experiment (\code{just adp-ycsb}). \\
+\code{analysis/adp/campaign.py} & 507 & The grid of the project (270 runs per testbed, 360 with InfiniBand), resumable runs, the CSV, the figures. \\
+\code{analysis/adp/local.py} & 156 & The same grid on one Linux host over the loopback. \\
+\code{analysis/adp/\{compare\_abd,contention,ablation\}.sh} & --- & The local comparison with CAS-ABD, the high-contention run and the ablations of \cref{sec:local}. \\
+\code{report/} & --- & This report and the script that turns the campaign's CSV into its tables and figures. \\
+\bottomrule
+\end{tabularx}
+\caption{The files of the project. The documentation pages of the repository were updated as its rules ask:
+\code{docs/internal/examples.md}, \code{docs/internal/reference/records.md},
+\code{docs/internal/reference/tests.md}, \code{docs/internal/reference/results.md}, \code{ansible/README.md},
+\code{analysis/adp/README.md} and \code{AGENTS.md}.}
+\label{tab:files}
+\end{table}
+
+%=====================================================================================================================
+\section{Background}
+\label{sec:background}
+
+\subsection{Consensus over shared storage: from Paxos to Disk Paxos}
+Paxos~\cite{lamport98,lamport01} solves consensus among asynchronous processes that may crash. It guarantees
+\emph{safety} always, and \emph{progress} once a unique leader emerges. That is the $\Omega$ failure detector, the
+weakest one that solves consensus~\cite{cht96}. Its core, the Synod protocol, runs in \emph{ballots} (ranks). A proposer first
+\emph{reads} the state of a majority with its ballot, which also forbids lower ballots. It then
+\emph{writes} a value, its own or the highest-ballot value it saw, to a majority with the same ballot.
+
+\emph{Disk Paxos} (Gafni and Lamport~\cite{gl03}) moves the acceptors' state onto network-attached disks that support
+only plain block \code{read} and \code{write}. Processes coordinate through the disks alone; disks do not
+talk to each other, and a minority of them may stop responding. The price of plain read/write disks is
+that each process owns a block on every disk, and every phase reads the blocks of \emph{all} processes. So
+the memory and the work per phase are linear in the number of processes, and that number must be known
+and fixed in advance.
+
+\subsection{Active Disk Paxos}
+Chockler and Malkhi~\cite{cm05} observe that storage controllers (``active disks'', object-storage devices) can run a
+small read-modify-write (RMW) procedure atomically. With that, the per-process blocks disappear: each disk
+holds \emph{one} constant-size object, and the protocol supports an \emph{unbounded} number of clients.
+They prove (their Sect.~7) that this extra power is necessary: no algorithm builds their key abstraction for
+$n$ processes from fewer than $n$ read/write registers, even without failures. The construction has three
+layers. Their ranked register was inspired by the round-based register of Boichat et al.~\cite{boichat03}, a
+shared-memory decomposition of Paxos.
+
+\paragraph{The ranked register.}
+A ranked register offers \code{rr-read(r)}, which returns a pair $\langle r',v'\rangle$, and
+\code{rr-write($\langle r,v\rangle$)}, which returns \emph{commit} or \emph{abort}. Every operation carries
+a rank from a totally ordered set, and ranks are unique per writer. Three properties define it:
+\begin{description}[nosep,font=\normalfont\itshape]
+  \item[Safety.] A read returns a written pair, and an \code{rr-read}$(r_2)$ \emph{sees} every committed
+    \code{rr-write}$(\langle r_1,v\rangle)$ with $r_1<r_2$: it returns a rank $\ge r_1$.
+  \item[Non-triviality.] An \code{rr-write} with rank $r$ aborts only if some operation with a higher rank was
+    invoked before it returned.
+  \item[Liveness.] Every operation of a correct process returns (the register is wait-free).
+\end{description}
+There is no real-time requirement between replicas, and an abort is always allowed when a higher rank
+exists. The emulation in \cref{sec:design} relies on these two facts.
+
+\paragraph{Fig.~3: one ranked register on one active disk.}
+The disk holds $x=\langle \rR,\wR,\mathit{val}\rangle$ and runs two atomic procedures:
+\begin{align*}
+\text{rmw-read}(r):\;& \textbf{if } x.\rR<r \textbf{ then } x.\rR\gets r;\quad \textbf{return } \langle x.\wR,x.\mathit{val}\rangle\\
+\text{rmw-write}(r,v):\;& \textbf{if } x.\rR\le r \wedge x.\wR<r \textbf{ then } \{\, x.\wR\gets r;\; x.\mathit{val}\gets v;\;\textbf{return ack}\,\}\\
+  & \textbf{return nack}
+\end{align*}
+
+\paragraph{Fig.~4: the fault-tolerant ranked register.}
+Over $n$ such disks, of which up to $\lfloor (n-1)/2\rfloor$ may crash without responding (the NR-crash model),
+\code{rr-read} invokes rmw-read on all disks, waits for $\lceil (n+1)/2\rceil$ responses and returns the pair
+with the highest $\wR$. \code{rr-write} invokes rmw-write on all disks, waits for a majority and aborts if
+any response in it is \emph{nack}. Safety follows from quorum intersection.
+
+\paragraph{Figs.~1 and 2: consensus and atomic objects.}
+Consensus (Fig.~1) is: choose a fresh rank; \code{rr-read} it; adopt the value read if there is one;
+\code{rr-write} it with the same rank; decide on commit, retry with a higher rank on abort. A leader oracle
+$\mathcal{L}$ guarantees progress. Fig.~2 extends this to any object type $T$. The register holds the
+\emph{sequence} $\pi$ of all operations applied so far. \code{ORDER(r, op)} rr-reads $\pi$, appends
+\code{op} with its response unless \code{op} is already in $\pi$, and rr-writes the result. The response is
+read off the committed sequence. Lemma~2 of the paper (the ``chain'' argument) shows that every rr-write
+with a rank above a committed one writes an extension of the committed sequence. Hence the object is
+atomic, that is linearizable.
+
+\subsection{Atomic registers and ABD}
+A linearizable~\cite{hw90} multi-writer read/write register is much weaker than consensus: it has consensus
+number 1~\cite{herlihy91}. The classic ABD algorithm~\cite{abd95} builds one over a majority of crash-prone replicas without any ballot. Writes
+pick a fresh $(\mathit{seq},\mathit{wid})$ tag after querying a majority. Reads query a majority and write
+the newest pair back. commpass ships a CAS-based ABD (\code{examples/protocols/abd\_core.h}) as its reference
+algorithm on the register API. We use it as the model for how a quorum round is written, and as a point of
+comparison. A read/write register needs no consensus, so Active Disk Paxos is ``more than needed'' for
+this object. Its value is generality, since the same register orders arbitrary operations, and the
+constant per-disk memory with unboundedly many clients. That generality has a price on reads, which we
+measure.
+
+%=====================================================================================================================
+\section{The commpass framework}
+\label{sec:commpass}
+
+commpass is one static library behind \code{commpass::Commpass}. A program calls \code{init} with the
+interface and the peer list; a discovery round agrees on the cluster and on the backend; the program registers
+routines, timers and registers, and drives an event loop (\code{run} or \code{step}). Three backends
+carry its frames:
+\begin{itemize}[nosep]
+  \item \textbf{UDP}: the kernel stack, a \code{recvmmsg} of up to eight datagrams per poll and a
+    \code{sendto} per frame. Its idle policy is \emph{balanced}: it polls for 200\,µs after an event, then
+    blocks.
+  \item \textbf{AF\_XDP}: an XDP program redirects the cluster's frames to an XSK socket. Frames move through
+    shared rings in user memory (UMEM), bypassing the kernel's network stack: zero-copy on the xl170's
+    ConnectX-4 Lx, copy mode on the r320's ConnectX-3. One process per host owns the queue. Its idle policy
+    blocks at once.
+  \item \textbf{RDMA}: the message plane runs over unreliable-connected (UC) queue pairs with send/receive
+    verbs; the NIC moves the bytes, the process spins on its completion queue. RDMA also offers a
+    \emph{one-sided} plane of 8-byte words served by the NIC with no CPU.
+\end{itemize}
+
+\paragraph{The register API.}
+This is the ``shared memory API'' of the project, and the only one our protocol uses.
+\code{create\_register<T>(name)} creates, on every node, an \emph{unsafe replicated register}: one raw slot of
+\code{sizeof(T)} bytes per member node, with no consistency across replicas. Three primitives act on the slot
+of \emph{one} named replica:
+\code{read(rank)}, \code{write(rank, v)} and \code{cas(rank, expected, desired)}. The last swaps iff the slot
+equals \code{expected}, and always returns the bytes it saw. A \emph{batch} queues at most one operation per
+replica and awaits $k$ successes, blocking or with a completion callback (\code{await\_async}). The engine
+guarantees \emph{exactly-once} execution at the replica through a reply cache, retransmits at a measured
+interval, and allows one open batch per register per node and 64 batches in flight per process. A node is a
+\code{MEMBER}, which hosts slots and serves them, or a \code{CLIENT}, which only issues operations. Values are
+at most 1024 bytes, and at most 512 bytes for a register one \code{cas}es on the message plane, since a CAS
+carries $\mathit{expected}\|\mathit{desired}$ in one packet.
+
+\begin{keypoint}[What the API does not give]
+There is no server-side read-modify-write: a replica executes only read, write and byte-equality CAS. An
+``active disk'' is therefore not available as such, and its procedures must be emulated by the client.
+\end{keypoint}
+
+%=====================================================================================================================
+\section{Design: Active Disk Paxos on the register primitives}
+\label{sec:design}
+
+\subsection{The replica slot}
+Each register's slot on each member is the paper's object $x$ plus one field, packed so that the CAS's byte
+comparison is a value comparison:
+\begin{lstlisting}[language=C++]
+template<typename T> struct __attribute__((packed)) Slot {
+  std::uint64_t read_rank;   // x.rR
+  std::uint64_t write_rank;  // x.wR
+  std::uint64_t value_tag;   // the tag of the write that produced `value` (Sect. 4.4)
+  T value;                   // x.val
+};
+\end{lstlisting}
+Ranks and tags are commpass \code{Tag}s: a 48-bit sequence number above the 16-bit writer id (\code{wid}, the
+node's member rank). They compare as integers and are unique per writer. With a 16-byte value a slot is 40
+bytes. A CAS request carries two slots, and the value may grow to 488 bytes before the CAS reaches its
+512-byte cap.
+
+\subsection{Emulating the active disk with compare-and-swap}
+\label{sec:emulation}
+The client keeps, per register and per replica, the last slot it knows (its \emph{seed}). To run a
+procedure at replica $i$ it sends \code{cas($i$, seed, $f$(seed))}, where $f$ is the procedure's effect.
+\begin{itemize}[nosep]
+  \item If the CAS swapped, the procedure executed atomically at that instant, on exactly the state the
+    client assumed.
+  \item If it did not, the reply is the replica's current slot. The client either decides from it or
+    recomputes $f$ and retries.
+\end{itemize}
+The decision rules (\code{rules::*} in the core) are:
+\begin{description}[nosep,font=\normalfont\bfseries]
+  \item[rmw-read($r$)] is \emph{done} at a replica when the CAS swapped, or when the observed slot already has
+    $\rR\ge r$. In the latter case rmw-read would change nothing and returns the observed
+    $\langle\wR,\mathit{val}\rangle$. Otherwise the client retries with the observed slot as seed.
+  \item[rmw-write($r,\sigma$)] is an \emph{ack} when the CAS swapped, or when the observed slot has $\wR=r$.
+    Ranks are unique, so only this writer writes rank $r$, and the write landed. It is a \emph{nack} when the
+    observed slot has $\rR>r$ or $\wR>r$. Otherwise the client retries.
+\end{description}
+
+\begin{claim}\label{cl:emulation}
+The emulation implements Fig.~3 at every replica: each successful CAS is one atomic execution of the
+corresponding procedure, and every decision taken without a swap is a result the procedure could have
+returned.
+\end{claim}
+\begin{proof}[Proof sketch]
+A swap installs $f(\mathit{seed})$ iff the slot equalled $\mathit{seed}$, so it is the procedure executed at
+that instant. For the decisions without a swap, $x.\rR$ and $x.\wR$ only grow under both procedures, and a
+CAS never lowers them (the tests assert it). Hence: (i) an observed $\rR\ge r$ means a rmw-read$(r)$ executed
+now changes nothing and returns the observed pair. (ii) An observed $\rR>r$ or $\wR>r$ stays so forever, so
+rmw-write$(r)$ would nack at any later instant. Reporting a nack is also always safe, because Non-triviality
+only requires a higher rank to exist, and the observation proves one does. (iii) An observed $\wR=r$ can only
+be this writer's own write, by rank uniqueness, so the earlier execution acked. A rejected seed can never
+produce a false nack either. Seeds are past observations, monotonicity makes a nack seen in the past a nack
+now, and the predicted seeds of \cref{sec:seeds} only raise ranks to the attempt's own rank.
+\end{proof}
+
+\subsection{The fault-tolerant ranked register as quorum rounds}
+Each phase (\code{rr-read}, \code{rr-write}) is a loop of \emph{rounds}. A round is one commpass batch with one
+CAS per replica that is not yet decided. It awaits only as many answers as the majority still lacks
+($q-\mathit{done}$, $q=\lfloor n/2\rfloor+1$), so a crashed or slow minority never blocks it. This is exactly
+the shape of CAS-ABD's install phase. A phase ends once $q$ replicas are decided. \code{rr-read} then returns
+the pair of the highest $\wR$ among the decided replicas. \code{rr-write} aborts as soon as one decided
+replica nacked. That abort is always permitted: the nack proves that a higher rank exists, and a schedule of Fig.~4
+in which that response arrives among the first $q$ ends in the same abort. It commits once $q$ replicas acked.
+
+\Cref{fig:timeline} shows one uncontended operation on three replicas: two rounds, each closed by the second
+answer.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.55cm,>={Stealth[length=2mm]},font=\small]
+  \foreach \name/\x in {client/0,replica 1/4,replica 2/6.5,replica 3/9}{
+    \node[anchor=south] at (\x,0.2) {\name};
+    \draw[inkmuted,line width=0.5pt] (\x,0) -- (\x,-8.4);
+  }
+  % round 1: rr-read
+  \node[anchor=east,inkmuted] at (-0.25,-1.0) {round 1};
+  \node[anchor=south west,font=\scriptsize] at (0.1,-0.9) {\code{cas(seed, seed[rR$\gets$r])} to all $n$};
+  \foreach \x/\y in {4/-1.8,6.5/-2.0,9/-2.6}{\draw[->,udpblue,thick] (0,-1.0) -- (\x,\y);}
+  \draw[->,rdmaaqua,thick] (4,-1.8) -- (0,-2.9);
+  \draw[->,rdmaaqua,thick] (6.5,-2.0) -- (0,-3.3);
+  \draw[->,rdmaaqua,dashed] (9,-2.6) -- (0,-4.7);
+  \node[anchor=west,font=\scriptsize,inkmuted] at (9.1,-2.6) {late};
+  \draw[inkmuted,dotted] (-0.3,-3.3) -- (9.3,-3.3);
+  \node[anchor=west,font=\scriptsize,inkmuted] at (9.3,-3.3) {majority};
+  % round 2: rr-write
+  \node[anchor=east,inkmuted] at (-0.25,-4.3) {round 2};
+  \node[anchor=south west,font=\scriptsize] at (0.1,-4.2) {\code{cas(seed, seed[wR$\gets$r, value$\gets\sigma$])}};
+  \foreach \x/\y in {4/-5.1,6.5/-5.3,9/-5.9}{\draw[->,xdporange,thick] (0,-4.3) -- (\x,\y);}
+  \draw[->,rdmaaqua,thick] (4,-5.1) -- (0,-6.2);
+  \draw[->,rdmaaqua,thick] (6.5,-5.3) -- (0,-6.6);
+  \draw[->,rdmaaqua,dashed] (9,-5.9) -- (0,-8.0);
+  \node[anchor=west,font=\scriptsize,inkmuted] at (9.1,-5.9) {late};
+  \draw[inkmuted,dotted] (-0.3,-6.6) -- (9.3,-6.6);
+  \node[anchor=west,font=\scriptsize,inkmuted] at (9.3,-6.6) {commit};
+\end{tikzpicture}
+\caption{One uncontended operation (a read or a write: both are rr-read then rr-write) over $n=3$ replicas. Each
+round is one commpass batch, closed by the second answer (the majority). The late answers (dashed) are not waited
+for; the next operation's seed for replica 3 is the slot its swap installs if it landed (\cref{sec:seeds}).}
+\label{fig:timeline}
+\end{figure}
+
+One shortcut follows the same reasoning. When a round of \code{rr-read} closes and a replica's known slot
+already shows a rank above ours, that replica will nack whenever our write reaches it. Counting that response at
+once is a legal schedule of Fig.~4 (the replica's response ``arrived first''). The attempt is then \emph{doomed}: it
+ends without sending its write round, and either refreshes or backs off (\cref{sec:refresh}).
+
+\subsection{The atomic read/write register: a compressed operation history}
+\label{sec:history}
+Fig.~2 keeps the whole operation sequence $\pi$ in the register, which is unbounded. For a read/write
+register the state that matters is the current value. But a naive compression, keeping only the value,
+loses the test \emph{``op $\in\pi$''}, and that test is load-bearing.
+
+\begin{keypoint}[A subtle bug the paper's sequence prevents]
+A write $W_1$ of $v_1$ commits its rr-write at one replica and aborts because another replica nacks. A
+reader with a higher rank reads that replica, adopts $\langle r_1,v_1\rangle$ as the highest pair, writes it
+back and \emph{returns $v_1$}. A write $W_2$ of $v_2$ then commits. Now $W_1$ retries with a fresh rank.
+Without ``op $\in\pi$'', it would apply $v_1$ again, and a later read would return $v_1$ \emph{after} a read
+already saw $v_2$, with $W_2$ complete. No linearization explains $v_1, v_2, v_1$ with one write of $v_1$.
+\end{keypoint}
+
+We keep the constant-memory property and still get the test: the state is $\sigma=(\mathit{tag},\mathit{value})$.
+A write chooses its tag \emph{once}, at the end of its first rr-read: one past the highest tag sequence it saw
+and past its own last write tag (a per-handle floor), under its \code{wid}. It keeps that tag across retries.
+The specialised \code{APPLY} is
+\[
+  \mathrm{APPLY}(\sigma,\mathrm{read}) = \sigma,\qquad
+  \mathrm{APPLY}(\sigma,\mathrm{write}(t,v)) = \begin{cases}(t,v) & \sigma.\mathit{tag}<t\\ \sigma & \text{otherwise.}\end{cases}
+\]
+A write whose tag is already in the state, or behind a newer one, is \emph{absorbed}: it is part of the history
+already, and is linearized just before the write that superseded it. Re-applying it is a no-op, so the
+$v_1,v_2,v_1$ anomaly cannot occur. \Cref{sec:tests} shows that removing this rule makes three tests fail,
+including the randomized linearizability check.
+
+\begin{claim}
+The register is linearizable, with writes ordered by tag and each read placed after the write whose tag it
+returns.
+\end{claim}
+\begin{proof}[Proof sketch]
+Tags are unique (wid plus a per-handle monotone floor) and name one value; the tests check both. Every rr-write
+is preceded by an rr-read with the same rank, and APPLY is monotone in the tag. So the paper's chain argument
+(Lemma~2) gives: every rr-write with a rank above a committed one writes a tag at least as large. Let $A$
+complete before $B$ starts. $A$ committed a state with tag $\ge\mathit{tag}(A)$ at a majority. Every rr-read
+of $B$, at any rank, meets that majority, and by monotonicity of $\wR$ and the chain it sees a tag
+$\ge\mathit{tag}(A)$. So a read $B$ returns a tag $\ge\mathit{tag}(A)$, and a write $B$ picks a strictly
+larger one. A read returns the value its tag names, and that write started before the read ended. These
+are exactly the conditions under which ordering by tags is a valid linearization.
+\end{proof}
+
+\subsection{Ranks and the leader oracle}
+\code{chooseRank} returns $\mathit{Tag}(c+1,\mathit{wid})$, where $c$ is the largest rank counter this
+handle has used or \emph{seen} on any slot. A retry therefore jumps above the competition it observed.
+The paper's progress argument needs an eventually accurate leader election $\mathcal{L}$. We have no failure
+detector in the loop, so we approximate the oracle with randomized backoff, in the spirit of the backoff protocols of
+Chockler, Malkhi and Reiter~\cite{cmr01}, which the paper cites but does not use. After an abort the handle waits a uniform random delay in a window that starts at 20\,µs and doubles per abort of the same
+operation, up to 2\,ms. The delay is a commpass timer, so the loop keeps serving meanwhile. Dueling
+proposers separate quickly, and an uncontended operation never waits.
+
+\paragraph{Refresh instead of abort when nobody competes.}
+\label{sec:refresh}
+With several clients, most ``conflicts'' are not concurrent at all. Client $A$ last touched key $k$ a while
+ago; client $B$ has operated on $k$ since, with a higher rank; $A$'s fresh rank is still below $B$'s. Its
+rr-read reveals $B$'s rank, and the attempt is doomed. If every slot that shows a higher rank is
+\emph{settled} ($\rR=\wR$: the operation that chose that rank reached its rr-write there, so it reads no more),
+nobody is starting a competing operation, and the attempt restarts \emph{at once} with a rank above the one seen, without backoff. An unsettled slot
+($\rR>\wR$: an rr-read in progress) is a real duel and pays the backoff. A slot with $\wR>\rR$, written without
+its rr-read landing, also belongs to a finished rr-write, but counts as unsettled; the rule is a heuristic, and that
+case only costs a backoff. A refresh is an abort followed
+by an immediate retry, so it is always safe; it is capped at four per operation. On the local two-client point of
+the ablation it turns about 0.30 aborts per operation, each with a random wait, into 0.04 aborts and 0.27
+refreshes per operation (\cref{tab:local-ablation}).
+
+\subsection{Seeds, and the slow replica}
+\label{sec:seeds}
+A round closes at the majority, so the slowest replica's answer is never read, and its seed goes stale. The
+first measurement showed more than 2 rounds per operation for a single client, where the protocol's minimum is 2:
+the next operation's CAS to that replica missed and cost a round. The fix predicts that an unanswered CAS of
+the last round \emph{landed}, and uses the slot it installs as the next seed. The fix is safe because a seed
+is only a guess: a wrong one costs a failed compare that returns the true slot. With it, the single-client
+cost is exactly 2.00 rounds per operation. Without it, the ablation measures 2.04 to 2.08
+(\cref{tab:local-ablation}).
+
+\subsection{An optional fast read}
+\label{sec:fastread}
+In the paper a read is an ORDER like any other: a rank bump at a majority and a write-back, two round trips.
+Its rank also aborts concurrent lower-ranked operations, other reads' write-backs included. ABD reads take one
+round trip when a majority agrees. We add the same optimisation as an option (\code{reads=fast}), outside the
+paper. The read first \emph{surveys} a majority with compares that change nothing (\code{cas(seed, seed)}).
+If every answer carries the same $\wR$, that state is installed at a majority. By Fig.~4's safety argument
+every later rr-read sees it, and by the chain argument every later state descends from it, so the read
+returns it after one round trip. Otherwise it falls back to the ranked read. A survey bumps no rank, so it
+aborts nobody. The randomized checker mixes fast and ranked reads, and a mutation that always accepts the
+survey is caught.
+
+\subsection{Pseudocode in the vocabulary of the library}
+\Cref{alg:adp} gives the protocol as implemented, with the batch primitives of commpass.
+
+\begin{algorithm}[p]
+\caption{Active Disk Paxos over commpass registers (per register handle; $q=\lfloor n/2\rfloor+1$).}
+\label{alg:adp}
+\small
+\begin{algorithmic}[1]
+\State \textbf{state of the handle:} $\mathit{seed}[1..n]$ (last known slots), $c$ (highest rank counter used or seen), $s$ (last tag sequence)
+\Function{RankedRead}{$r$} \Comment{Fig.~4 rr-read with the Fig.~3 rmw-read at each replica}
+  \State $D\gets\emptyset$
+  \While{$|D|<q$}
+    \State $b\gets$ \Call{batch}{}; \textbf{for} $i\notin D$: $b.\textsc{cas}(i,\mathit{seed}_i,\mathit{seed}_i[\rR\gets\max(\rR,r)])$
+    \State $b.\textsc{await}(q-|D|)$
+    \For{each answered $i$ with observed slot $o$}
+      \If{$o=\mathit{seed}_i$} $\mathit{seed}_i\gets\mathit{seed}_i[\rR\gets\max(\rR,r)]$; $D\gets D\cup\{i\}$
+      \Else\ $\mathit{seed}_i\gets o$; \textbf{if} $o.\rR\ge r$ \textbf{then} $D\gets D\cup\{i\}$
+      \EndIf
+    \EndFor
+  \EndWhile
+  \State \Return the $(\wR,\mathit{tag},\mathit{value})$ of $\arg\max_{i\in D}\mathit{seed}_i.\wR$, and $\max_{i\in D}\mathit{seed}_i.\mathit{tag}$
+\EndFunction
+\Function{RankedWrite}{$r,\sigma$} \Comment{Fig.~4 rr-write with the Fig.~3 rmw-write}
+  \State $D\gets\emptyset$
+  \While{$|D|<q$}
+    \State $b\gets$ \Call{batch}{}; \textbf{for} $i\notin D$: $b.\textsc{cas}(i,\mathit{seed}_i,\mathit{seed}_i[\wR\gets r,(\mathit{tag},\mathit{value})\gets\sigma])$
+    \State $b.\textsc{await}(q-|D|)$
+    \For{each answered $i$ with observed slot $o$}
+      \If{$o=\mathit{seed}_i$ \textbf{or} $o.\wR=r$} ack; $D\gets D\cup\{i\}$; update $\mathit{seed}_i$
+      \ElsIf{$o.\rR>r$ \textbf{or} $o.\wR>r$} \Return abort
+      \Else\ $\mathit{seed}_i\gets o$ \Comment{the slot moved: retry the swap}
+      \EndIf
+    \EndFor
+  \EndWhile
+  \State \Return commit
+\EndFunction
+\Function{Operation}{$\mathit{op}$} \Comment{Fig.~2 ORDER, specialised to a read/write register}
+  \State $t\gets\bot$; $k\gets 0$
+  \Loop
+    \State $c\gets c+1$; $r\gets\mathit{Tag}(c,\mathit{wid})$ \Comment{chooseRank: above every rank used or seen}
+    \State $(\sigma,m)\gets$ \Call{RankedRead}{$r$} \Comment{ends as \emph{doomed} once a known slot has a rank $>r$}
+    \If{doomed \textbf{and} every such slot has $\rR=\wR$ \textbf{and} fewer than 4 refreshes} \textbf{continue} \Comment{refresh: no backoff}
+    \ElsIf{doomed} \textbf{goto} backoff
+    \EndIf
+    \If{$\mathit{op}=\mathrm{write}(v)$ \textbf{and} $t=\bot$} $s\gets\max(s,m.\mathit{seq})+1$; $t\gets\mathit{Tag}(s,\mathit{wid})$ \EndIf
+    \State $\sigma'\gets$ \textbf{if} $\mathit{op}=\mathrm{write}(v)\wedge\sigma.\mathit{tag}<t$ \textbf{then} $(t,v)$ \textbf{else} $\sigma$ \Comment{APPLY}
+    \If{\Call{RankedWrite}{$r,\sigma'$} $=$ commit} \Return $\sigma'.\mathit{value}$ \EndIf
+    \State \textit{backoff:} $k\gets k+1$; wait a uniform delay in $[0,\min(2\,\mathrm{ms},20\,\text{µs}\cdot2^{k-1})]$ \Comment{leader oracle $\approx$ backoff}
+  \EndLoop
+\EndFunction
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Why the message plane, and not the one-sided plane}
+RDMA's one-sided plane would be the most faithful ``active disk'': the replica's NIC executes the CAS with no
+CPU at all. It serves exactly one 8-byte word, though, and our slot needs two ranks, a tag and the value.
+ABD squeezes a 43-bit sequence, a 5-bit wid and a 16-bit value into its word. Two ranks plus a tag cannot fit
+without counters of a few bits, which wrap within seconds at our rates. The register therefore uses the
+message plane on all three backends. That is also what the assignment's ``the same binary runs on the
+three'' asks for. \Cref{sec:future} sketches a one-sided variant.
+
+\subsection{The asynchronous driver and the closed loop}
+A blocking operation steps the loop until it completes, which allows only one operation per process. AF\_XDP
+admits only one process per host, so the assignment's sweep of $N$ outstanding operations needs an
+asynchronous client. The core is therefore a state machine (\code{Operation}) driven by \code{await\_async}
+callbacks. \code{read()}/\code{write()} are thin blocking wrappers, and \code{read\_async}/\code{write\_async}
+complete through a callback on the loop thread. The benchmark keeps $N\le 64$ operations in flight, the
+engine's limit, each on a register of its own, since the engine allows one batch per register per node. A
+completion frees a lane; between two loop steps the driver starts the next operation on every free lane,
+with a key drawn among the idle registers. The lanes never drain. The measured window opens after
+\code{warmup} completions \emph{and} at least 3\,s of load, longer than the skew of the clients' starts, and it
+measures the \code{ops} operations started first inside it. A client then writes its dump and prints its record, and
+keeps its load on until the harness reaps it. Every client's window therefore runs under the whole load of the
+point. Each record carries the wall-clock times of its load start and of its window, and the campaign's table
+checks, point by point, that every client was loading before any window opened (column \code{loaded}).
+
+%=====================================================================================================================
+\section{Verification}
+\label{sec:tests}
+
+\paragraph{Unit and protocol tests.}
+\code{active\_disk\_paxos\_test.cpp} has 18 tests in three groups.
+\begin{itemize}[nosep]
+  \item \emph{Rules} (5 tests). Fig.~3's conditions hold, the verdicts read the observed slot, APPLY is
+    idempotent and absorbs older writes, and the quorum is the majority.
+  \item \emph{Protocol} (11 tests). These drive the \emph{real} \code{Operation} state machine, the one the
+    handle runs, against in-memory replicas that serve the primitive CAS:
+    \begin{itemize}[nosep]
+      \item a lone write takes two rounds and a read returns it;
+      \item a higher read rank aborts a lower write and leaves no value;
+      \item the $v_1,v_2,v_1$ schedule of \cref{sec:history} is built by hand and the retried write is
+        absorbed;
+      \item a survey that disagrees falls back to the ranked read;
+      \item the refresh: a settled higher rank restarts the attempt at once, above the rank it saw, and the
+        operation ends two rounds later; an unsettled one (a competitor between its rr-read and its rr-write)
+        aborts it; and the refreshes of one operation stop at their cap of four;
+      \item the landing prediction: with the slow replica rotating, six consecutive operations take exactly two
+        rounds each, and the predicted seeds equal the replicas' slots;
+      \item a write's tag is above the handle's own last tag, even when no replica shows that tag;
+      \item a checker sanity test confirms it rejects a new-old inversion;
+      \item the \emph{randomized} test: 450 schedules (150 seeds $\times$ 1, 3 and 5 replicas) with 4
+        clients, 2\,500 steps each, random operation kinds, half of the reads fast.
+    \end{itemize}
+    In the randomized test every request is delivered in random order. The rest of a round's requests become
+    \emph{stale}: they may land later, answering nobody, or be dropped, as the engine's reply cache drops an older
+    request. Aborted attempts back off for random turns. The checker verifies, for the tag-order witness:
+    \begin{itemize}[nosep]
+      \item unique write tags;
+      \item reads return a written tag with that write's value;
+      \item no read from the future;
+      \item every real-time edge: $\mathit{tag}(A)<\mathit{tag}(B)$ when $B$ is a write and $\le$ when $B$ is
+        a read.
+    \end{itemize}
+    The simulated replicas also assert that one tag never names two values and that no swap ever lowers a
+    rank.
+  \item \emph{Driver} (2 tests). These run the real \code{AtomicRegister} over the real commpass register
+    and batch on the single-node cluster: blocking and asynchronous operations, inline completion that
+    starts the next operation, the statistics, and the fast read.
+\end{itemize}
+All 18 pass, built with \code{g++-13} under the toolchain's \code{-Wall -Wextra -Wpedantic -Werror}, and the
+protocol, unit and lint checks of the repository pass on the changed files. Two paths of the driver have no unit
+test, because they need a multi-node cluster, which the unit tests do not build: the backoff timer and the round
+that fails. The local multi-client runs exercise the backoff (every abort in \cref{tab:local-contention} waits on
+the timer); nothing exercises a failed round.
+
+\paragraph{Mutation testing.}
+To check that the tests have teeth, we injected 14 bugs, one at a time, into a copy of the final core, rebuilt the
+tests, and ran each of the 18 tests in its own process (\cref{tab:mutations}). Every mutation was caught. The first
+eight are \emph{safety} bugs: each one breaks Fig.~3, Fig.~4 or the APPLY rule, and the randomized linearizability
+check catches every one of them, the missed swap counted as an ack only through that check. The last six break only
+the engineering rules of \cref{sec:design}, which cost rounds or backoffs but never safety. The randomized check
+does not see those, as expected, and a hand-built schedule catches each of them.
+
+\begin{table}[h]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}Xl@{}}
+\toprule
+Injected bug (one edit of the core) & Tests that fail \\
+\midrule
+\multicolumn{2}{@{}l}{\emph{Safety}} \\
+APPLY always installs the write (no tag rule) & 3, including the randomized check \\
+rr-write ignores a higher read rank ($x.\rR\le r$ dropped) & 4, including the randomized check \\
+rr-read keeps the last answer, not the highest $\wR$ & 3, including the randomized check \\
+the fast read always accepts its survey & 2, including the randomized check \\
+a failed rr-read swap counts as answered & 2, including the randomized check \\
+a write picks a new tag on every attempt & 2, including the randomized check \\
+an rr-write swap that missed counts as an ack & 1, the randomized check \\
+an rr-write refusal (nack) is ignored & 3, including the randomized check \\
+\addlinespace[2pt]
+\multicolumn{2}{@{}l}{\emph{Engineering rules}} \\
+a rank ignores the ranks seen on the slots & 1 (the settled refresh) \\
+a tag ignores the handle's own last tag & 1 (the tag floor) \\
+no landing prediction & 1 (the slow replica) \\
+a refresh also past an unsettled slot & 1 (the unsettled abort) \\
+refreshes without a cap & 1 (the cap) \\
+a doomed attempt still sends its write round & 5, including the randomized check$^{*}$ \\
+\bottomrule
+\end{tabularx}
+\caption{Mutation testing of the protocol core: each mutation alone, 18 tests, debug build. $^{*}$The randomized
+check catches the last one through the assertion that an attempt reaching its rr-write is not doomed.}
+\label{tab:mutations}
+\end{table}
+
+\paragraph{Multi-process runs.}
+On a Linux host, the benchmark ran as 3 member processes plus 1--2 client processes over UDP on the
+loopback. It produced records with 2.00 rounds per operation for one client. Two clients with 8 operations in
+flight each on only 8 registers completed every operation, aborting about 0.04 times per operation
+(\cref{tab:local-contention}). The whole local grid of \cref{sec:local} completed.
+
+%=====================================================================================================================
+\section{Experimental setup}
+\label{sec:setup}
+
+\paragraph{Testbeds.}
+Both CloudLab experiments of group L have seven nodes, created by the instructors from the repository's presets:
+\begin{itemize}[nosep]
+  \item \textbf{xl170} (Utah, preset \code{groupl-xl170}): Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx at 25\,GbE.
+    RDMA runs as RoCE v2 on the experiment LAN; AF\_XDP runs in zero-copy mode.
+  \item \textbf{r320} (Apt, preset \code{groupl-r320}): Intel Xeon E5-2450, Mellanox ConnectX-3 (\code{mlx4\_0})
+    with an InfiniBand port and an Ethernet port. The LAN, RoCE and AF\_XDP run on the Ethernet port, with
+    AF\_XDP in copy mode and a single RX queue (\code{just tune}). RDMA additionally runs on native
+    InfiniBand through the IPoIB plane (\code{just rdma}).
+\end{itemize}
+The nodes run Ubuntu 24.04 (a newer kernel on the xl170, installed by \code{just prepare}) and the
+\code{release} build of the tree (\code{-O3}, \code{g++-13}).
+
+\paragraph{Topology and workload.}
+Of the seven nodes, the first $n\in\{1,3,5\}$ (by address) run one \emph{member} process each and hold the
+replicas; the rest run \emph{client} processes, which are quorum-neutral. Each point uses 1024 registers with
+uniformly drawn keys and a 16-byte value. Writes store fresh random bytes. Each client warms up for 5\,000
+operations and at least 3\,s, measures 50\,000, and keeps its load on until every client has printed its record
+(\cref{sec:design}, the closed loop). The workloads are \code{read} (100\,\% reads), \code{write}
+(100\,\% writes) and \code{mixed} (50/50). The paper's read (\code{ranked}) is the default; the fast read is an
+ablation.
+
+\paragraph{Load ladder.}
+Each curve is one (testbed, backend, $n$, workload). Its points, in order of offered load, are one client node
+with $N=1,2,4,8,16$ operations in flight, then $2,3,\dots$ client nodes at $N=16$ (up to 6, 4 or 2 for
+$n=1,3,5$), then all of them at $N=32$ and $64$. Clients are added at $N=16$, near the point where one client
+stopped scaling in the local runs, rather than at 64, where each lane's latency is already inflated by the client's
+own queue. The campaign's \code{--depth} moves that rung to the knee that the coarse pass shows on the cluster. The
+point at $N=1$ is the unloaded latency; the highest throughput along the ladder is the peak.
+
+\paragraph{Metrics.}
+The throughput of a point is the sum of the clients' throughputs, each the operations it completed in its
+window over the window's length. The median and 99th percentile are computed over \emph{every} operation of
+\emph{every} client, from the per-operation latency dumps. Each record also reports aborts, refreshes and CAS rounds
+per operation, which explain the protocol's cost. A point counts only when the table's column \code{loaded} says
+that every client was loading before any client's window opened.
+
+\paragraph{How to run it.}
+After the bootstrap of \code{DS\_PROJECT.md} (steps 1--6), each testbed takes one command; the figures follow.
+None of these commands has run on the clusters for this version.
+\begin{lstlisting}[language=bash]
+just iterate groupl-xl170
+python3 analysis/adp/campaign.py run groupl-xl170 --coarse     # five points per curve first
+python3 analysis/adp/campaign.py run groupl-xl170              # 270 runs, resumable
+just tune groupl-r320 && just rdma groupl-r320
+python3 analysis/adp/campaign.py run groupl-r320 --ipoib       # 360 runs
+python3 analysis/adp/campaign.py table results/adp/groupl-xl170 results/adp/groupl-r320 \
+        --csv results/adp/adp.csv
+python3 report/make_tables.py results/adp/adp.csv              # tables and figures of this report
+\end{lstlisting}
+
+%=====================================================================================================================
+\input{results_section.tex}
+
+%=====================================================================================================================
+\section{Challenges and how we addressed them}
+\label{sec:challenges}
+
+\begin{enumerate}[leftmargin=*,itemsep=4pt]
+\item \textbf{No active disk in the API.} The register engine executes read, write and CAS only.
+  \emph{Solution:} client-side CAS loops that implement Fig.~3 exactly (\cref{cl:emulation}), with decisions
+  justified by the monotonicity of the ranks. The cost is extra rounds under contention, where a true active
+  disk would answer in one, and we measure it (\code{rounds\_per\_op}).
+\item \textbf{An unbounded history in a bounded slot.} Fig.~2 stores the whole operation sequence; a slot holds
+  at most 512 bytes. \emph{Solution:} the $(\mathit{tag},\mathit{value})$ state with an idempotent APPLY. It
+  keeps the paper's constant-memory, unbounded-clients property and closes the duplicate-write anomaly that a
+  naive compression opens (\cref{sec:history}).
+\item \textbf{Liveness without an oracle.} Dueling proposers can abort each other forever. \emph{Solution:}
+  ranks above everything seen, plus randomized exponential backoff on a loop timer.
+\item \textbf{Rank and tag uniqueness across aborts.} An aborted write may leave its tag at a minority.
+  \emph{Solution:} the tag is fixed at the first attempt and a per-handle floor forbids reuse, mirroring
+  commpass's ABD. Ranks come from a per-handle counter.
+\item \textbf{$N$ outstanding operations with AF\_XDP's one process per host.} \emph{Solution:} an asynchronous
+  state machine driven by \code{await\_async}, one register per in-flight operation, at most 64.
+  Inline completion on a single node is handled, and the benchmark defers the next operation to the driver
+  loop.
+\item \textbf{Aborts without concurrency.} With several clients, a client's rank for a key is often below the
+  rank of another client's \emph{finished} operation on it, so the attempt aborts and backs off for nothing.
+  \emph{Solution:} the refresh rule (restart at once when every higher rank sits on a settled slot).
+\item \textbf{The slow replica's stale seed} (2.04 to 2.08 rounds per operation alone, \cref{tab:local-ablation}). \emph{Solution:} predict that the
+  unanswered CAS landed (2.00).
+\item \textbf{Measurement windows that did not overlap.} The first version of the benchmark measured a fixed
+  count of operations from each client's own start, then idled. In the review of the project, the two-client
+  contention run showed 0.000 aborts and exactly 2.00 rounds per operation on 8 shared registers. The two
+  windows, about 45\,ms each, had not overlapped, so that run measured no contention at all. \emph{Solution:} a
+  warm-up of at least 3\,s, lanes that never drain, a client that keeps its load on after its record, and
+  wall-clock fields that the table checks on every point (\cref{sec:setup}, Metrics).
+\item \textbf{Register ids collide.} An id is the 16-bit FNV hash of the name; 1024 names would collide with
+  near certainty. \emph{Solution:} the program skips names whose id is taken. The choice is deterministic,
+  so every node pairs the same registers.
+\item \textbf{The harness kills by process name.} The reap is \code{pkill -x}, and Linux truncates process names
+  to 15 characters. \emph{Solution:} the binary is \code{adp\_ycsb}.
+\item \textbf{Paths with spaces.} Ansible splits \code{-e key=value} on spaces. \emph{Solution:} the campaign
+  passes all variables as one JSON argument.
+\item \textbf{Development on macOS.} The library needs Linux. \emph{Solution:} an Ubuntu 24.04 ARM64 VM
+  (Lima). Everything was built and tested there; \code{gcc-multilib} does not exist on ARM64 and is only
+  needed for kernel-side routines, which we do not use.
+\end{enumerate}
+
+%=====================================================================================================================
+\section{Limitations and future work}
+\label{sec:future}
+\begin{itemize}[nosep]
+  \item \textbf{No cluster data.} The CloudLab campaign has not been run, so every claim about the backends and
+    the testbeds is a prediction (\cref{sec:model,sec:backends-why}). The play has never run against a real
+    inventory, and the 3\,s warm-up floor assumes that the play starts every client within 3\,s. The column
+    \code{loaded} checks that on every point.
+  \item \textbf{Failures.} The assignment measures failure-free runs. The code tolerates a crashed minority
+    (rounds wait for the majority only). We did not inject failures; the engine's give-up bound (1\,s) would
+    show in the tail.
+  \item \textbf{Client restarts.} A handle keeps its rank and tag counters in memory, and its writer id is its
+    node's. A restarted client starts them again from 1 and could reuse a rank or a tag with another value. That
+    is outside the paper's crash-stop model (the engine's reply cache does not survive a restart either); a
+    restarted client would need a fresh writer id or persisted counters.
+  \item \textbf{Untested driver paths.} The backoff timer and the failed round have no unit test
+    (\cref{sec:tests}).
+  \item \textbf{A one-sided variant.} Packing $\langle\rR,\wR,\mathit{val}\rangle$ in 64 bits with small
+    counters, and resetting them through an epoch, would let the NIC be the active disk on RDMA.
+  \item \textbf{A real leader.} A leader-based variant (one proposer per register, elected through commpass's
+    failure detectors) would remove aborts and, as in Multi-Paxos, the first phase in steady state.
+  \item \textbf{Bonus items.} Disk Paxos (group D's protocol) on the same API, and a comparison with an external
+    implementation, were out of our time budget.
+\end{itemize}
+
+%=====================================================================================================================
+\section{Conclusion}
+Active Disk Paxos maps naturally onto commpass's register model: a replica slot is the disk's object, a batch
+is a quorum fan-out, and a compare-and-swap round emulates the disk's atomic procedure. Two gaps between the
+paper and a practical register needed new ideas: the unbounded history (we compressed it with an idempotent
+tag rule, and showed why the obvious compression is wrong) and the leader oracle (randomized backoff). The
+implementation is verified by adversarial randomized schedules against a linearizability checker, confirmed
+by mutation testing. The benchmark framework runs the assignment's whole grid on the three backends and two
+testbeds with one command each, and turns the result files into the figures of this report. What remains is that
+campaign itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
+predictions, not results.
+
+\begin{thebibliography}{10}
+\small
+\bibitem{cm05} G.~Chockler and D.~Malkhi. Active Disk Paxos with infinitely many processes. \emph{Distributed
+  Computing}, 18(1):73--84, 2005.
+\bibitem{gl03} E.~Gafni and L.~Lamport. Disk Paxos. \emph{Distributed Computing}, 16(1):1--20, 2003.
+\bibitem{lamport98} L.~Lamport. The part-time parliament. \emph{ACM Transactions on Computer Systems},
+  16(2):133--169, 1998.
+\bibitem{lamport01} L.~Lamport. Paxos made simple. \emph{ACM SIGACT News}, 32(4):34--58, 2001.
+\bibitem{cht96} T.~D. Chandra, V.~Hadzilacos and S.~Toueg. The weakest failure detector for solving consensus.
+  \emph{Journal of the ACM}, 43(4):685--722, 1996.
+\bibitem{boichat03} R.~Boichat, P.~Dutta, S.~Fr{\o}lund and R.~Guerraoui. Deconstructing Paxos. \emph{ACM SIGACT
+  News}, 34(1):47--67, 2003.
+\bibitem{cmr01} G.~Chockler, D.~Malkhi and M.~K. Reiter. Backoff protocols for distributed mutual exclusion and
+  ordering. In \emph{Proceedings of the 21st International Conference on Distributed Computing Systems (ICDCS)},
+  pages 11--20, 2001.
+\bibitem{herlihy91} M.~Herlihy. Wait-free synchronization. \emph{ACM Transactions on Programming Languages and
+  Systems}, 13(1):124--149, 1991.
+\bibitem{hw90} M.~P. Herlihy and J.~M. Wing. Linearizability: a correctness condition for concurrent objects.
+  \emph{ACM Transactions on Programming Languages and Systems}, 12(3):463--492, 1990.
+\bibitem{abd95} H.~Attiya, A.~Bar-Noy and D.~Dolev. Sharing memory robustly in message-passing systems.
+  \emph{Journal of the ACM}, 42(1):124--142, 1995.
+\end{thebibliography}
+
+\appendix
+\section{The \code{ADP-RESULT} record}
+One line per client process, e.g.\ (local run):
+\begin{lstlisting}
+ADP-RESULT role=c node=c01 backend=udp member_role=client port=15403 replicas=3 workload=50
+  registers=1024 dist=uniform reads=ranked outstanding=8 payload=16 ops=5000 warmup=500 gets=...
+  updates=... fast_reads=0 aborts=0 aborts_per_op=0.000 rounds_per_op=2.000 thr_ops_s=...
+  p50_us=... p99_us=... p999_us=... get_p50_us=... upd_p50_us=... (and the other percentiles)
+\end{lstlisting}
+Every key is documented in \code{docs/internal/reference/records.md}.
+
+\end{document}

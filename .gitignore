@@ -54,3 +54,7 @@ CMakeUserPresets.json
 # build and test outputs
 CMakeFiles/
 _deps/
+
+# The Active Disk Paxos campaign: the per-point directories hold the raw latency dumps and the member logs (hundreds
+# of MB over a campaign). The result files beside them and the summary CSV are kept.
+/results/adp/*/*/

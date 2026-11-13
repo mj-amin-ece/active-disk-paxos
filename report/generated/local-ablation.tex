@@ -1,0 +1,17 @@
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Variant & Load & kops/s & p50 (µs) & Aborts/op & Refreshes/op & Rounds/op \\
+\midrule
+final & 1$\times$1 & 87.7 & 10.25 & 0.00 & 0.00 & 2.00 \\
+final & 1$\times$64 & 75.3 & 686.76 & 0.00 & 0.00 & 2.00 \\
+final & 2$\times$64 & 105.0 & 1030.59 & 0.04 & 0.28 & 2.76 \\
+\addlinespace[2pt]
+no refresh & 1$\times$1 & 90.3 & 10.25 & 0.00 & 0.00 & 2.00 \\
+no refresh & 1$\times$64 & 82.6 & 650.42 & 0.00 & 0.00 & 2.00 \\
+no refresh & 2$\times$64 & 90.6 & 1245.97 & 0.31 & 0.00 & 2.77 \\
+\addlinespace[2pt]
+no landing prediction & 1$\times$1 & 86.7 & 10.38 & 0.00 & 0.00 & 2.04 \\
+no landing prediction & 1$\times$64 & 66.7 & 971.47 & 0.00 & 0.00 & 2.08 \\
+no landing prediction & 2$\times$64 & 82.7 & 1432.10 & 0.08 & 0.25 & 3.12 \\
+\bottomrule
+\end{tabular}

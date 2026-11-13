@@ -1,0 +1,68 @@
+{
+ "schema": 1,
+ "run": {
+  "started": "2026-11-12T08:39:14Z",
+  "finished": "2026-11-12T08:39:16Z",
+  "tier": "local",
+  "play": "local.py",
+  "variables": {
+   "backend": "udp",
+   "get_pct": "100",
+   "servers": "1",
+   "clients": "1",
+   "outstanding": "2",
+   "reads": "ranked",
+   "registers": "1024",
+   "dist": "uniform",
+   "ops": "5000",
+   "warmup": "500",
+   "payload": "16",
+   "client_procs": "1",
+   "use_ipoib": "false",
+   "node_count": "2"
+  },
+  "commit": "local",
+  "dirty": true
+ },
+ "nodes": [],
+ "records": [
+  {
+   "host": "c01",
+   "prefix": "ADP-RESULT",
+   "fields": {
+    "role": "c",
+    "node": "c01",
+    "backend": "udp",
+    "member_role": "client",
+    "port": "15401",
+    "replicas": "1",
+    "workload": "100",
+    "registers": "1024",
+    "dist": "uniform",
+    "reads": "ranked",
+    "outstanding": "2",
+    "payload": "16",
+    "ops": "5000",
+    "warmup": "500",
+    "gets": "5000",
+    "updates": "0",
+    "fast_reads": "0",
+    "aborts": "0",
+    "aborts_per_op": "0.000",
+    "refreshes_per_op": "0.000",
+    "rounds_per_op": "2.000",
+    "thr_ops_s": "194352",
+    "p50_us": "9.12",
+    "p99_us": "20.33",
+    "p999_us": "59.38",
+    "get_p50_us": "9.12",
+    "get_p99_us": "20.33",
+    "get_p999_us": "59.38",
+    "upd_p50_us": "0.00",
+    "upd_p99_us": "0.00",
+    "upd_p999_us": "0.00"
+   }
+  }
+ ],
+ "raw": {}
+}
