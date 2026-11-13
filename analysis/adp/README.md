@@ -19,9 +19,9 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 - The backends `udp`, `afxdp` and `rdma`. On the r320, `--ipoib` adds `rdma` over the native InfiniBand port.
 - 1, 3 and 5 member nodes of the seven, so 6, 4 and 2 client nodes.
 - The workloads `read` (only reads), `write` (only writes of random values) and `mixed` (50 % of each).
-- One curve per backend and member count. Its load ladder, in order of offered load, is one client node with 1, 2,
-  4, 8 and 16 operations in flight, then 2, 3, ... client nodes at 16, then every client node at 32 and 64. The
-  depth of the multi-client rungs is `--depth` (16 by default).
+- One curve per backend and member count. Its load ladder is in order of offered load. It starts with one client
+  node at 1, 2, 4, 8 and 16 operations in flight. Then come 2, 3, ... client nodes at 16, and every client node at 32
+  and 64. The depth of the multi-client rungs is `--depth` (16 by default).
 - 1024 registers drawn uniformly, a 16-byte value, 50 000 measured operations per client after 5 000 of warm-up and
   at least 3 s of load. A client keeps its load on after its window until the play reaps it.
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The unloaded comparison of report/ (Local validation run): 3 members and 1 client on the loopback, one operation in
-# flight, 64 registers and 16-byte values, CAS-ABD (abd_ycsb) against Active Disk Paxos (adp_ycsb) with both reads,
-# three times each. Run from the repository root after `cmake --build --preset release`; it prints one line per
+# The unloaded comparison of report/ (Local validation run): CAS-ABD (abd_ycsb) against Active Disk Paxos (adp_ycsb)
+# with both reads, three times each. Each run has 3 members and 1 client on the loopback, one operation in flight, 64
+# registers and 16-byte values. Run from the repository root after `cmake --build --preset release`; it prints one line per
 # protocol, workload and repetition, which report/make_tables.py reads from report/generated/local-abd-comparison.txt.
 set -u
 bin=./build/release/examples

@@ -7,9 +7,9 @@ One source of truth for the grid of the project (DS_PROJECT.md, "Benchmarks"):
 - 1, 3 and 5 member nodes in a 7-node cluster, so 6, 4 and 2 client nodes;
 - the three workloads: only reads (`read`, get_pct 100), only writes of random values (`write`, 0) and the mix
   (`mixed`, 50);
-- one load ladder per curve, in order of offered load: one client node with 1, 2, 4, 8 and 16 operations in flight,
-  then 2, 3, ... client nodes at 16, then every client node at 32 and 64. The depth of the multi-client rungs is
-  `--depth`: pick it at the knee of the one-client curve of the coarse pass.
+- one load ladder per curve, in order of offered load. It starts with one client node at 1, 2, 4, 8 and 16 operations
+  in flight. Then come 2, 3, ... client nodes at 16, and every client node at 32 and 64. The depth of the
+  multi-client rungs is `--depth`: pick it at the knee of the one-client curve of the coarse pass.
 
 Subcommands:
 
@@ -21,8 +21,8 @@ Subcommands:
   then still has every curve. `--coarse` stops after them; `--dry-run` prints the commands instead.
 - `table <out>...`: one CSV row per point, from the result files and the dumps. The throughput is the sum of the
   clients' throughputs; the percentiles are over every operation of every client's dump. The column `loaded` says
-  whether every client was loading before any client's window opened (from the wall-clock fields of the records); a
-  point where it is `no` is named on stderr, since its clients did not measure under the point's whole load.
+  whether every client was loading before any client's window opened, from the wall-clock fields of the records. A
+  point where it is `no` is named on stderr: its clients did not measure under the point's whole load.
 - `plot <csv> <dir>`: the figures, as PDF. Per preset there is the latency-throughput grid and the unloaded latency
   against the replica count. In the grid, rows are the workloads and columns the replica counts. Each backend is one
   curve, the median solid and the 99th percentile dashed.

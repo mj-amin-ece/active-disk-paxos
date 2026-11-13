@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The ablations of report/ (Local validation run): the release binary as it is, without the refresh, and without the
-# landing prediction, each on n = 3 with the mix at 1x1, 1x16 and 2x64, three times each. Each variant is built from a
+# landing prediction. Each runs on n = 3 with the mix at 1x1, 1x16 and 2x64, three times. Each variant is built from a
 # copy of the core with one rule switched off; the core is restored afterwards. Run from the repository root; report/make_tables.py
 # reads the output from report/generated/local-ablation.txt.
 set -u

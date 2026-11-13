@@ -2,11 +2,12 @@
 // and the specialized APPLY of Fig. 2 are exercised directly. The randomized schedules mix reads that try the fast
 // survey first with reads that do not. The protocol is exercised through the real `Operation`
 // state machine, the one the register handle drives, against in-memory replica slots that serve the primitive
-// compare-and-swap. Hand-built schedules cover the retried write that must not be applied twice, the refresh (a
-// settled competitor, an unsettled one, the cap), the landing prediction under a slow replica and the tag floor.
+// compare-and-swap. Hand-built schedules cover the retried write that must not be applied twice and the refresh (a
+// settled competitor, an unsettled one, the cap). Others cover the landing prediction under a slow replica and the
+// tag floor.
 // Randomized schedules follow, with stale requests that land after their round closed, validated by a linearizability
-// check over the tags. The tests at the bottom drive the real AtomicRegister over the real registers::Register on the single-node
-// cluster, which needs no wire.
+// check over the tags. The tests at the bottom drive the real AtomicRegister over the real registers::Register on the
+// single-node cluster, which needs no wire.
 #include "active_disk_paxos_core.h"
 #include "privilege.h"
 
@@ -233,8 +234,8 @@ void deliver_all_and_close(Cluster &cluster, Client &client, std::vector<Request
 }
 
 /**
- * Run the operation of `client` to its end with `slow` as the slow replica: each round closes on the others' answers,
- * and the request to `slow` lands only after that, with nobody reading its answer. Returns the rounds it took.
+ * Run the operation of `client` to its end with `slow` as the slow replica. Each round closes on the others' answers.
+ * The request to `slow` lands only after that, and nobody reads its answer. Returns the rounds it took.
  */
 std::size_t run_with_slow_replica(Cluster &cluster, Client &client, std::size_t slow) {
   std::size_t rounds = 0;
@@ -433,26 +434,26 @@ TEST(ActiveDiskPaxosProtocol, AnUnsettledHigherRankAbortsWithoutARefresh) {
 // The refreshes of one operation are capped. A writer finishes above the attempt's rank between every two of its
 // rounds; past `MAX_REFRESHES` refreshes, the doomed attempt aborts and backs off.
 TEST(ActiveDiskPaxosProtocol, RefreshesStopAtTheirCap) {
-  constexpr std::uint64_t CAP = Operation<Value>::MAX_REFRESHES;
+  constexpr std::uint64_t cap = Operation<Value>::MAX_REFRESHES;
   Cluster cluster(3);
   std::vector<Request<Value>> stale;
   Client steady(1, 3);
   Client late(2, 3);
   late.operation.emplace(false, Value{}, late.wid, late.known, late.floors);
   open_round(late);
-  for (std::uint64_t refresh = 0; refresh <= CAP; ++refresh) {
+  for (std::uint64_t refresh = 0; refresh <= cap; ++refresh) {
     steady.floors.rank_counter = Tag{late.operation->rank()}.seq() + 1;
     steady.operation.emplace(true, static_cast<Value>(refresh + 1), steady.wid, steady.known, steady.floors);
     run_alone(cluster, steady);
     deliver_all_and_close(cluster, late, stale);
-    if (refresh < CAP) {
+    if (refresh < cap) {
       ASSERT_EQ(late.operation->phase(), Operation<Value>::Phase::RANKED_READ) << "refresh " << refresh;
       ASSERT_EQ(late.operation->refreshes(), refresh + 1);
     }
   }
   EXPECT_EQ(late.operation->phase(), Operation<Value>::Phase::ABORTED);
-  EXPECT_EQ(late.operation->refreshes(), CAP);
-  EXPECT_EQ(late.operation->attempts(), CAP + 1);
+  EXPECT_EQ(late.operation->refreshes(), cap);
+  EXPECT_EQ(late.operation->attempts(), cap + 1);
 }
 
 // The landing prediction. Each round closes on a majority, and the slow replica's swap lands after that, unread. The

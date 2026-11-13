@@ -39,9 +39,9 @@
 # - reads: ranked|fast. `ranked` is the paper's read, `fast` tries a survey first.
 # - outstanding: operations each client process keeps in flight (1-64).
 # - ops: measured operations per client process.
-# - warmup: unmeasured operations each client process runs first; the program
-#   warms up for at least 3 s whatever it says, and keeps its load on after
-#   its line until the reap, so every client measures under the whole load.
+# - warmup: unmeasured operations each client process runs first. The program
+#   warms up for at least 3 s whatever it says. It keeps its load on after its
+#   line until the reap, so every client measures under the whole load.
 # - payload: 8|16|64|256|488 bytes.
 # - servers: member hosts, one member process each.
 # - clients: client hosts that run (0 = every host after the members).

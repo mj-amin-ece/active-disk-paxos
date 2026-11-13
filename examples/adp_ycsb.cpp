@@ -462,8 +462,9 @@ class ClosedLoop {
 };
 
 /**
- * Prints and flushes a client's ADP-RESULT line: the configuration, the protocol's counts over the window, its
- * wall-clock bounds, the throughput, and the percentiles over all operations, the reads and the writes.
+ * Prints and flushes a client's ADP-RESULT line. It holds the configuration, the protocol's counts over the window
+ * and its wall-clock bounds. Then come the throughput and the percentiles over all operations, the reads and the
+ * writes.
  */
 void print_result(commpass::Commpass &instance, const Config &config, std::size_t payload_bytes, std::size_t replicas,
                   const std::string &my_name, const Measured &measured) {

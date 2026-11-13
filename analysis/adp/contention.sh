@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# The high-contention run of report/ (Local validation run): 3 members and 2 clients on the loopback, 8 operations in
-# flight per client over only 8 registers, a 50/50 mix, with the ranked read and then the fast read, three times
-# each. Each client measures 200 000 operations; both keep their load on until the kill, so their windows run under
+# The high-contention run of report/ (Local validation run): the ranked read, then the fast read, three times each.
+# Each run has 3 members and 2 clients on the loopback, 8 operations in flight per client over only 8 registers, and
+# a 50/50 mix. Each client measures 200 000 operations; both keep their load on until the kill, so their windows run under
 # each other's load. Run from the repository root after `cmake --build --preset release`; report/make_tables.py reads
 # its output from report/generated/local-contention.txt.
 set -u

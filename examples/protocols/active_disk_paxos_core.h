@@ -179,7 +179,7 @@ struct Request {
  * that chose that rank reached its rr-write there, so it reads no more. When every higher rank the attempt saw sits on
  * a settled slot, nobody is starting a competing operation, and this handle only knew an old rank. The attempt then
  * refreshes: it starts again at once with a rank above the one it saw, without the backoff an abort pays. A slot whose
- * write rank is above its read rank also belongs to a finished rr-write, but counts as unsettled: the rule is a
+ * write rank is above its read rank also belongs to a finished rr-write, but counts as unsettled. The rule is a
  * heuristic, and that case only costs a backoff. A refresh is an abort and an immediate retry, so it is always safe;
  * `MAX_REFRESHES` bounds it per operation.
  */
