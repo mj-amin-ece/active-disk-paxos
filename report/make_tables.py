@@ -279,6 +279,9 @@ def main() -> int:
 
     rows: list[dict[str, str]] = []
     for path in args.csv:
+        if not Path(path).exists():
+            print(f"skipped {path}: no such file (a campaign not run yet)", file=sys.stderr)
+            continue
         with Path(path).open(newline="") as handle:
             rows += list(csv.DictReader(handle))
     if not rows:
