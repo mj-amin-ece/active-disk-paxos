@@ -79,6 +79,7 @@ class Point:
     reads: str
     clients: int
     outstanding: int
+    nodes: int = NODES  # the hosts of the experiment: the members, then the client nodes
 
     @property
     def backend(self) -> str:
@@ -111,7 +112,7 @@ class Point:
             "payload": str(PAYLOAD),
             "client_procs": "1",
             "use_ipoib": "true" if self.ipoib else "false",
-            "node_count": str(NODES),
+            "node_count": str(self.nodes),
             "results_file": results_file,
             "results_dir": results_dir,
         }
@@ -136,16 +137,17 @@ def grid(
     workloads: Iterable[str],
     reads: Iterable[str],
     depth: int = CLIENT_DEPTH,
+    nodes: int = NODES,
 ) -> list[Point]:
     """Every point of the campaign, curve by curve."""
     return [
-        Point(one_series, count, workload, read_mode, clients, outstanding)
+        Point(one_series, count, workload, read_mode, clients, outstanding, nodes)
         for one_series in series
         for count in servers
         for workload in workloads
         for read_mode in reads
         if workload != "write" or read_mode == "ranked"  # a write-only run has no read to choose
-        for clients, outstanding in ladder(NODES - count, depth)
+        for clients, outstanding in ladder(nodes - count, depth)
     ]
 
 
@@ -153,13 +155,13 @@ def coarse(point: Point, depth: int = CLIENT_DEPTH) -> bool:
     """Whether the point is one of the coarse pass: five points per curve, its shape at about half the runs."""
     if point.clients == 1:
         return point.outstanding in {1, 4, depth}
-    return point.clients == NODES - point.servers and point.outstanding in {depth, OUTSTANDING[-1]}
+    return point.clients == point.nodes - point.servers and point.outstanding in {depth, OUTSTANDING[-1]}
 
 
 def selected(args: argparse.Namespace) -> list[Point]:
     """The points the command line selects, the coarse pass first."""
     series = list(args.backends) + (["rdma_ib"] if args.ipoib else [])
-    points = grid(series, args.servers, args.workloads, args.reads, args.depth)
+    points = grid(series, args.servers, args.workloads, args.reads, args.depth, args.nodes)
     first = [point for point in points if coarse(point, args.depth)]
     if getattr(args, "coarse", False):
         return first
@@ -523,6 +525,12 @@ def parser() -> argparse.ArgumentParser:
             default=CLIENT_DEPTH,
             choices=OUTSTANDING,
             help="operations in flight per client node on the multi-client rungs",
+        )
+        sub.add_argument(
+            "--nodes",
+            type=int,
+            default=NODES,
+            help="the hosts of the experiment (7 on CloudLab); fewer for a smaller test cluster",
         )
 
     points = commands.add_parser("points", help="print the grid")

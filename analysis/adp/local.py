@@ -10,8 +10,12 @@ therefore check the pipeline and the shape of the protocol (rounds, aborts, the 
 The ladder is the campaign's (`campaign.ladder`) with `--clients` client processes at most, or the `--points` given as
 CxN words. A client keeps its load after its line, so the kill comes once every client printed one.
 
+With `--netns`, process i of a point (the members first, then the clients) runs as root in the network namespace
+adp<i> of `analysis/adp/netns.sh`, on its interface adpv<i> at 10.77.0.<i>. That is how AF_XDP runs on one host: each
+process owns an interface. `--backend` picks the backend word (udp without `--netns`).
+
 Usage: local.py <binary> <out> [--servers 1 3 5] [--workloads read write mixed] [--clients 2] [--depth 16]
-                [--points 1x1 2x64] [--ops 20000]
+                [--points 1x1 2x64] [--ops 20000] [--netns --backend afxdp]
 """
 
 from __future__ import annotations
@@ -40,7 +44,7 @@ def parse_record(line: str) -> dict[str, str] | None:
 
 def run_point(args: argparse.Namespace, servers: int, workload: str, clients: int, outstanding: int) -> None:
     """One load point: start the processes, wait for the client lines, write the result file and the dumps."""
-    slug = f"udp_n{servers}_{workload}_{args.reads}_c{clients}_o{outstanding}"
+    slug = f"{args.backend}_n{servers}_{workload}_{args.reads}_c{clients}_o{outstanding}"
     out = Path(args.out)
     result_path = out / f"{slug}.json"
     if result_path.exists():
@@ -49,8 +53,14 @@ def run_point(args: argparse.Namespace, servers: int, workload: str, clients: in
     dump_dir.mkdir(parents=True, exist_ok=True)
 
     names = [f"s{index + 1}" for index in range(servers)] + [f"c{index + 1:02d}" for index in range(clients)]
-    ports = {name: BASE_PORT + index for index, name in enumerate(names)}
-    peers = [f"{name}=127.0.0.1:{ports[name]}" for name in names]
+    if args.netns:
+        # Each process has an address of its own, so they all take the same port.
+        addresses = {name: f"10.77.0.{index + 1}" for index, name in enumerate(names)}
+        ports = dict.fromkeys(names, BASE_PORT)
+    else:
+        addresses = dict.fromkeys(names, "127.0.0.1")
+        ports = {name: BASE_PORT + index for index, name in enumerate(names)}
+    peers = [f"{name}={addresses[name]}:{ports[name]}" for name in names]
     tail = [
         str(WORKLOADS[workload]),
         str(args.registers),
@@ -64,9 +74,14 @@ def run_point(args: argparse.Namespace, servers: int, workload: str, clients: in
     ]
     started = datetime.now(UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
     processes = {}
-    for name in names:
+    for index, name in enumerate(names):
         role = "member" if name.startswith("s") else "client"
-        command = [args.binary, "lo", "udp", role, str(ports[name]), *tail, *peers]
+        if args.netns:
+            prefix = ["sudo", "ip", "netns", "exec", f"adp{index + 1}"]
+            iface = f"adpv{index + 1}"
+        else:
+            prefix, iface = [], "lo"
+        command = [*prefix, args.binary, iface, args.backend, role, str(ports[name]), *tail, *peers]
         log = (dump_dir / f"{name}.log").open("w")
         processes[name] = (subprocess.Popen(command, stdout=log, stderr=subprocess.STDOUT), log)
 
@@ -84,6 +99,14 @@ def run_point(args: argparse.Namespace, servers: int, workload: str, clients: in
                 break
             time.sleep(0.2)
     finally:
+        if args.netns:
+            # A kill of sudo does not reach the program it started: kill every process of the point's namespaces.
+            for index in range(len(names)):
+                pids = subprocess.run(
+                    ["sudo", "ip", "netns", "pids", f"adp{index + 1}"], capture_output=True, text=True, check=False
+                ).stdout.split()
+                if pids:
+                    subprocess.run(["sudo", "kill", "-9", *pids], check=False)
         for process, log in processes.values():
             process.kill()
             process.wait()
@@ -93,7 +116,7 @@ def run_point(args: argparse.Namespace, servers: int, workload: str, clients: in
         print(f"!! {slug}: {len(records)} of {clients} client lines", file=sys.stderr)
         return
     variables = {
-        "backend": "udp",
+        "backend": args.backend,
         "get_pct": str(WORKLOADS[workload]),
         "servers": str(servers),
         "clients": str(clients),
@@ -145,7 +168,11 @@ def main() -> int:
     top.add_argument("--warmup", type=int, default=2000)
     top.add_argument("--payload", type=int, default=16)
     top.add_argument("--timeout", type=float, default=120.0)
+    top.add_argument("--netns", action="store_true", help="one network namespace per process (analysis/adp/netns.sh)")
+    top.add_argument("--backend", default="udp", choices=["udp", "afxdp", "rdma"], help="the backend word")
     args = top.parse_args()
+    if args.backend != "udp" and not args.netns:
+        top.error("a backend other than udp needs --netns: on the loopback every process shares one interface")
 
     if args.points:
         points = [tuple(int(part) for part in word.split("x")) for word in args.points]

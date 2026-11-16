@@ -9,13 +9,16 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 | File | What it does |
 |---|---|
 | `campaign.py` | the grid of the project, its runs on a preset, the CSV of the result files and the figures |
-| `local.py` | the same grid on one Linux host, over UDP on the loopback: a check of the pipeline, not a measurement of a datacenter |
+| `local.py` | the same grid on one Linux host, over UDP on the loopback or, with `--netns`, between network namespaces. It checks the pipeline; it does not measure a datacenter |
 | `compare_abd.sh` | on the loopback, the unloaded comparison with the CAS-ABD of the repository (`abd_ycsb`) |
 | `contention.sh` | on the loopback, two clients on only 8 registers, with the ranked read and the fast read |
 | `ablation.sh` | on the loopback, the register without its refresh rule, without its catch-up and without its landing prediction |
 | `starvation.sh` | on the loopback, two configurations where a key stays busy, ten runs each: the slowest operation and the window |
 | `mutate.py` | the mutation testing of the core: each mutation alone, every test in a process of its own |
 | `sweep.py` | rewrites the randomized test into a sweep of many seeds, replica counts and client counts (in a scratch clone) |
+| `netns.sh` | the network namespaces of `local.py --netns`: one per process, joined by a bridge (`up`, `down`) |
+| `backends.sh` | through the namespaces, the same points over UDP and AF_XDP, three times each: the protocol's counters per backend |
+| `failure.sh` | on the loopback, one member killed in the middle of a window, then two of three |
 
 ## The grid
 
@@ -84,6 +87,41 @@ python3 analysis/adp/campaign.py table /tmp/adp-local --csv /tmp/adp-local.csv
 
 Every process shares the host's cores and the loopback, so these numbers check the pipeline and the protocol's
 counters, not a backend.
+
+## Three backends without CloudLab
+
+One VM runs UDP and AF_XDP between network namespaces: `bash analysis/adp/backends.sh` sets them up and runs both.
+Soft-RoCE (`rdma_rxe`, in `linux-modules-extra`) does not cross namespaces on the kernel we used (6.8), so RDMA needs
+one kernel per node: a cluster of VMs. With Lima, from a VM that holds the release build:
+
+```sh
+limactl stop cp
+for n in cpa cpb cpc cpd; do limactl clone cp $n --cpus 3 --memory 6 --network lima:user-v2; limactl start $n; done
+for n in cpa cpb cpc cpd; do limactl shell $n sudo sh -c 'modprobe rdma_rxe; rdma link add rxe0 type rxe netdev eth0'; done
+```
+
+An inventory under `ansible/inventories/` (git ignores it) names each VM by its SSH port and its user-v2 address:
+
+```yaml
+all:
+  hosts:
+    cpa: { ansible_host: 127.0.0.1, ansible_port: <port of cpa>, cluster_ip: <its eth0 address> }
+    # cpb, cpc and cpd alike
+  vars:
+    ansible_user: <your user>
+    ansible_ssh_private_key_file: ~/.lima/_config/user
+    base_dir: /home/<your user>.guest/commpass
+    build_preset: release
+```
+
+Then the campaign runs on it as on a CloudLab preset, with `--nodes` for the smaller cluster:
+
+```sh
+python3 analysis/adp/campaign.py run limavm --nodes 4 --servers 1 3 --workloads mixed
+```
+
+The VMs share the Mac's cores and talk through a user-space network, so these runs check the play, the campaign and the
+backends end to end; they measure no backend.
 
 ## The report
 
