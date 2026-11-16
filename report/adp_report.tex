@@ -68,8 +68,9 @@
 \begin{abstract}
 \noindent
 \textbf{Status of this version: it contains no CloudLab measurement.} The campaign on the xl170 and r320 clusters
-has not been run yet, and its Ansible play has never run against a real CloudLab inventory. Every number below comes
-from one Linux VM over the loopback. Those runs check the protocol and the pipeline, but they measure no backend.
+has not been run yet, and its Ansible play has never run against a CloudLab inventory. Every number below comes
+from one Mac: one Linux VM, and a cluster of four VMs cloned from it. Those runs check the protocol, the pipeline and
+the three backends, but they measure no backend's speed.
 
 \smallskip\noindent
 This report summarises the final project of group L. We implemented \emph{Active Disk Paxos}
@@ -88,8 +89,10 @@ suite of 20 tests combines hand-built schedules with a linearizability checker o
 schedules. Mutation testing shows that it catches each of the 19 bugs we injected. We also deliver the
 closed-loop benchmark program with $N$ operations in flight per client, an Ansible play, a campaign
 driver over the project's whole grid, and the plotting pipeline. All of it is written against the
-backend-neutral register API, with one binary for UDP, AF\_XDP and RDMA; it has run on UDP only, and AF\_XDP
-and RDMA are untested. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
+backend-neutral register API, with one binary for UDP, AF\_XDP and RDMA. It has run on all three on local
+VMs: UDP and AF\_XDP between network namespaces of one VM, and all three, RDMA over Soft-RoCE, on a cluster of four
+VMs, where the Ansible play and the campaign also ran end to end. A failure run shows the register keep working with
+one replica of three killed. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
 pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is scripted, one command per
 testbed, and its figures slot into this document automatically.
 \end{abstract}
@@ -126,7 +129,7 @@ throughput.
 
 \paragraph{What we delivered.}
 \Cref{tab:files} lists the files. In one sentence: a tested protocol core, a benchmark program built to run
-unchanged on the three backends (it has run on UDP only), the orchestration that runs one point or the whole grid on a CloudLab
+unchanged on the three backends (it has run on all three, on local VMs only), the orchestration that runs one point or the whole grid on a CloudLab
 experiment, and the analysis tooling that turns result files into the plots of this report.
 
 \begin{table}[htbp]
@@ -144,11 +147,13 @@ File & Lines & Role \\
   operations in flight and print one \code{ADP-RESULT} record. \\
 \code{ansible/commpass/\allowbreak adp\_ycsb.yaml} & 350 & The play: one load point on a CloudLab experiment
   (\code{just adp-ycsb}). \\
-\code{analysis/adp/campaign.py} & 565 & The grid of the project (270 runs per testbed, 360 with InfiniBand),
+\code{analysis/adp/campaign.py} & 573 & The grid of the project (270 runs per testbed, 360 with InfiniBand),
   resumable runs, the CSV, the figures. \\
-\code{analysis/adp/local.py} & 163 & The same grid on one Linux host over the loopback. \\
+\code{analysis/adp/local.py} & 190 & The same grid on one Linux host, over the loopback or between network
+  namespaces. \\
 \code{analysis/adp/*.sh} & --- & The local comparison with CAS-ABD, the high-contention run, the ablations of
-  \cref{sec:local} and the starvation runs of \cref{sec:catchup}. \\
+  \cref{sec:local}, the starvation runs of \cref{sec:catchup}, the backend runs between network namespaces and the
+  failure runs (\cref{sec:without}). \\
 \code{analysis/adp/\allowbreak\{mutate,sweep\}.py} & --- & The mutation testing and the randomized sweep of
   \cref{sec:tests}. \\
 \code{report/} & --- & This report and the script that turns the campaign's CSV into its tables and figures. \\
@@ -813,7 +818,13 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
 \item \textbf{The harness kills by process name.} The reap is \code{pkill -x}, and Linux truncates process names
   to 15 characters. \emph{Solution:} the binary is \code{adp\_ycsb}.
 \item \textbf{Paths with spaces.} Ansible splits \code{-e key=value} on spaces. \emph{Solution:} the campaign
-  passes all variables as one JSON argument.
+  passes all variables as one JSON argument. The one-point recipe \code{just adp-ycsb} still passes them one by one,
+  like the repository's other recipes, so a result path with a space breaks it; on the VM cluster we ran every point
+  through the campaign.
+\item \textbf{RDMA without RDMA hardware.} Soft-RoCE (\code{rdma\_rxe}) emulates RDMA over Ethernet, but on our
+  VM's kernel (6.8) it does not cross network namespaces, and processes in one namespace cannot find each other on
+  separate interfaces. \emph{Solution:} a cluster of four VMs cloned from the build VM, one Soft-RoCE device each,
+  on a shared virtual network. The same cluster ran the Ansible play and the campaign end to end.
 \item \textbf{Development on macOS.} The library needs Linux. \emph{Solution:} an Ubuntu 24.04 ARM64 VM
   (Lima). Everything was built and tested there; \code{gcc-multilib} does not exist on ARM64 and is only
   needed for kernel-side routines, which we do not use.
@@ -824,12 +835,12 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
 \label{sec:future}
 \begin{itemize}[nosep]
   \item \textbf{No cluster data.} The CloudLab campaign has not been run, so every claim about the backends and
-    the testbeds is a prediction (\cref{sec:model,sec:backends-why}). The play has never run against a real
-    inventory, and the 3\,s warm-up floor assumes that the play starts every client within 3\,s. The column
+    the testbeds is a prediction (\cref{sec:model,sec:backends-why}). The play and the campaign have run against a
+    local cluster of four VMs, never against CloudLab, and the 3\,s warm-up floor assumes that the play starts every client within 3\,s. The column
     \code{loaded} checks that on every point.
-  \item \textbf{Failures.} The assignment measures failure-free runs. The code tolerates a crashed minority
-    (rounds wait for the majority only). We did not inject failures; the engine's give-up bound (1\,s) would
-    show in the tail.
+  \item \textbf{Failures.} The assignment measures failure-free runs. One failure run (\cref{sec:without}) killed
+    one member of three in the middle of a window and two of three in another. We did not measure recovery, a
+    member that comes back, or a failure on a cluster.
   \item \textbf{Client restarts.} A handle keeps its rank and tag counters in memory, and its writer id is its
     node's. A restarted client starts them again from 1 and could reuse a rank or a tag with another value. That
     is outside the paper's crash-stop model (the engine's reply cache does not survive a restart either); a
@@ -865,8 +876,8 @@ paper and a practical register needed new ideas: the unbounded history (we compr
 tag rule, and showed why the obvious compression is wrong) and the leader oracle (randomized backoff). The
 implementation is verified by adversarial randomized schedules against a linearizability checker, confirmed
 by mutation testing. The benchmark framework is built to run the assignment's whole grid on the three backends and
-two testbeds with one command each, and turns the result files into the figures of this report. What remains is that
-campaign itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
+two testbeds with one command each, and turns the result files into the figures of this report. It ran end to end on
+a local cluster of four VMs over all three backends. What remains is the campaign on CloudLab itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
 predictions, not results.
 
 \begin{thebibliography}{10}

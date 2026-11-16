@@ -1,0 +1,39 @@
+sc-ok
+== udp 1
+series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
+udp,1,1,104775.00,9.21,12.62,0.00,0.00,2.00,dumps,yes,104.83
+udp,1,16,111405.00,135.75,194.29,0.00,0.00,2.00,dumps,yes,505.37
+udp,2,16,142164.00,244.08,356.33,0.01,0.30,2.55,dumps,yes,1276.16
+udp,1,64,59240.00,1076.29,1124.62,0.00,0.00,2.00,dumps,yes,1488.33
+== udp 2
+series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
+udp,1,1,106339.00,9.25,10.38,0.00,0.00,2.00,dumps,yes,30.88
+udp,1,16,112746.00,134.08,210.83,0.00,0.00,2.00,dumps,yes,522.21
+udp,2,16,144047.00,242.46,347.08,0.01,0.30,2.53,dumps,yes,559.79
+udp,1,64,60263.00,1059.04,1094.75,0.00,0.00,2.00,dumps,yes,1124.66
+== udp 3
+series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
+udp,1,1,107900.00,9.12,10.33,0.00,0.00,2.00,dumps,yes,235.50
+udp,1,16,116187.00,132.08,142.54,0.00,0.00,2.00,dumps,yes,170.50
+udp,2,16,143089.00,239.54,361.62,0.01,0.31,2.54,dumps,yes,1147.37
+udp,1,64,59655.00,1070.45,1101.08,0.00,0.00,2.00,dumps,yes,1125.37
+== the XDP attachment of adpv1 during a run
+xdp
+== afxdp 1
+series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
+afxdp,1,1,16654.00,61.42,77.46,0.00,0.00,2.00,dumps,yes,121.79
+afxdp,1,16,59041.00,263.79,303.83,0.00,0.00,2.00,dumps,yes,337.21
+afxdp,2,16,81613.00,373.00,665.91,0.02,0.30,2.94,dumps,yes,2702.33
+afxdp,1,64,30636.00,2085.33,2227.20,0.00,0.00,2.00,dumps,yes,2326.91
+== afxdp 2
+series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
+afxdp,1,1,16611.00,61.79,76.58,0.00,0.00,2.00,dumps,yes,95.83
+afxdp,1,16,57440.00,271.58,309.37,0.00,0.00,2.00,dumps,yes,347.92
+afxdp,2,16,81000.00,376.04,668.37,0.02,0.30,2.93,dumps,yes,4285.16
+afxdp,1,64,30828.00,2068.99,2257.49,0.00,0.00,2.00,dumps,yes,2336.24
+== afxdp 3
+series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
+afxdp,1,1,16322.00,62.08,82.21,0.00,0.00,2.00,dumps,yes,244.38
+afxdp,1,16,58342.00,267.04,314.75,0.00,0.00,2.00,dumps,yes,449.58
+afxdp,2,16,78411.00,386.42,770.37,0.02,0.29,2.93,dumps,yes,3236.62
+afxdp,1,64,30717.00,2079.79,2268.58,0.00,0.00,2.00,dumps,yes,2380.91

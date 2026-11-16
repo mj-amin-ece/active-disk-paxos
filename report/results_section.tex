@@ -141,5 +141,62 @@ parentheses where they differ (raw output: \code{report/generated/local-ablation
 \label{tab:local-ablation}
 \end{table}
 
+\subsection{Without CloudLab: three backends, a cluster of VMs, and failures}
+\label{sec:without}
+
+\begin{keypoint}[What these runs show]
+They show that the same binary, the Ansible play and the campaign work on UDP, AF\_XDP and RDMA, and that the
+protocol's counters behave alike on all three. They run on virtual network devices and software RDMA on one Mac,
+so their throughput and latency say nothing about the backends, and we do not compare them.
+\end{keypoint}
+
+\paragraph{Three backends in one VM.}
+\code{analysis/adp/backends.sh} puts every process in a network namespace of its own, so every message crosses a veth
+pair and a bridge. It runs three members with the mix at four loads, three times on UDP and three times on
+AF\_XDP (\cref{tab:local-backends}). Every run completed, and every client was loading before any window opened.
+With one client, both backends cost exactly 2.00 rounds per operation. With two, they refresh 0.30 times per
+operation and cost 2.53 to 2.55 rounds on UDP and 2.93 to 2.94 on AF\_XDP. The protocol is the same, so the gap is
+one of timing: on the slower path the two clients' operations overlap longer, and a swap more often meets a slot the
+other changed. The XDP program attached in driver mode (\code{xdp}) on the veth interfaces, which have no zero-copy
+mode. RDMA cannot run this way: Soft-RoCE does not cross network namespaces on the VM's kernel (6.8).
+
+\begin{table}[h]
+\centering\small
+\IfFileExists{generated/local-backends.tex}{\input{generated/local-backends.tex}}{\textit{(table pending)}}
+\caption{One VM, each process in its own network namespace: 3 members, mixed workload, three runs per backend and
+load. The median of the runs, with their range where they differ (raw output:
+\code{report/generated/local-backends.txt}).}
+\label{tab:local-backends}
+\end{table}
+
+\paragraph{A cluster of four VMs.}
+For RDMA, and for the play itself, we cloned the build VM into four VMs of 3 virtual CPUs and 6\,GB each, on a shared
+virtual network, each with a Soft-RoCE device. The campaign drove the Ansible play on them exactly as it would on
+CloudLab, with \code{--nodes 4}: one and three members, the mix, and UDP, AF\_XDP and RDMA. All 48 points completed.
+Every point had \code{loaded = yes}, so the clients' windows overlapped across separate machines, and every result
+file came back with its latency dumps. Every one-client point cost exactly 2.00 rounds per operation. At the most
+loaded point of each curve, the three backends agree within 0.01 on every counter (\cref{tab:limavm-counters}). One
+run, UDP with three members and one client at 64 operations in flight, saw its 64 operations stall together once,
+for 289\,ms, with no abort. Two reruns of that curve had their slowest operations at 6.9 and 8.6\,ms
+(\code{report/generated/local-limavm-reruns.txt}). The likely cause is the VMs' shared host or their user-space
+network, but we did not establish it.
+
+\begin{table}[h]
+\centering\small
+\IfFileExists{generated/limavm-counters.tex}{\input{generated/limavm-counters.tex}}{\textit{(table pending)}}
+\caption{The cluster of four VMs: the protocol's counters at the most loaded point of each curve, mixed workload.
+RDMA is Soft-RoCE. Result files: \code{results/adp/limavm/}.}
+\label{tab:limavm-counters}
+\end{table}
+
+\paragraph{Failures.}
+\code{analysis/adp/failure.sh} runs three members and one client on the loopback, 8 operations in flight, and a
+window of 1\,000\,000 operations; its raw output is \code{report/generated/\allowbreak local-failure.txt}. Killing one member 3.0\,s
+into the 6.6\,s window changed nothing visible. The client completed every operation at 2.00 rounds each, its slowest
+in 0.18\,ms, because every round closes on the two live replicas. Killing two of the three leaves no majority. After
+the engine's 1\,s bound, the round failed, and the client stopped with an error rather than hang or return a value.
+The benchmark checks no values: correctness under failures rests on the argument of \cref{sec:design} and on the
+randomized tests, whose schedules drop messages.
+
 \input{results_cloudlab.tex}
 \input{results_analysis.tex}

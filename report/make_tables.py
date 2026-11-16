@@ -271,6 +271,51 @@ def write_ablation(source: Path, target: Path) -> None:
     target.write_text("\n".join(lines) + "\n")
 
 
+def write_backends(source: Path, target: Path) -> None:
+    """The backend runs, from the output of `backends.sh`: per backend and load, the protocol's counters over the runs.
+
+    No throughput or latency: over veth pairs in one VM they say nothing of a backend's speed."""
+    runs: dict[tuple[str, str], list[list[str]]] = defaultdict(list)
+    order: list[tuple[str, str]] = []
+    backend = ""
+    for raw in source.read_text().splitlines():
+        if raw.startswith("== "):
+            words = raw[3:].split()
+            backend = words[0] if len(words) == 2 and words[1].isdigit() else ""
+            continue
+        if not backend or raw.startswith("series") or not raw.strip():
+            continue
+        words = raw.split(",")
+        key = (backend, f"{words[1]}$\\times${words[2]}")
+        if key not in order:
+            order.append(key)
+        runs[key].append(words)
+    names = {"udp": "UDP", "afxdp": "AF\\_XDP", "rdma": "RDMA"}
+    lines = [
+        "\\begin{tabular}{@{}llrrrrl@{}}",
+        "\\toprule",
+        "Backend & Load & Runs & Rounds/op & Refreshes/op & Aborts/op & Every client loaded \\\\",
+        "\\midrule",
+    ]
+    previous = None
+    for key in order:
+        rows = runs[key]
+        if previous is not None and previous != key[0]:
+            lines.append("\\addlinespace[2pt]")
+        previous = key[0]
+
+        def column(index: int, rows: list[list[str]] = rows) -> list[float]:
+            return [float(row[index]) for row in rows]
+
+        loaded = "yes" if all(row[10] == "yes" for row in rows) else "no"
+        lines.append(
+            f"{names.get(key[0], key[0])} & {key[1]} & {len(rows)} & {spread(column(8), 2)} & {spread(column(7), 2)} & "
+            f"{spread(column(6), 2)} & {loaded} \\\\"
+        )
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    target.write_text("\n".join(lines) + "\n")
+
+
 def main() -> int:
     """Write every table and figure the CSVs have the data for."""
     top = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -302,6 +347,7 @@ def main() -> int:
         ("local-abd-comparison", write_abd_comparison),
         ("local-contention", write_contention),
         ("local-ablation", write_ablation),
+        ("local-backends", write_backends),
     ):
         source = GENERATED / f"{name}.txt"
         if source.exists():

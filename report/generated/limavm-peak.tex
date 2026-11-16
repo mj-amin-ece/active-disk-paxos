@@ -1,0 +1,17 @@
+\begin{tabular}{@{}llrlrrrr@{}}
+\toprule
+Backend & Reads & $n$ & Workload & Peak (kops/s) & At load & p50 (µs) & p99 (µs) \\
+\midrule
+UDP & ranked & 1 & mixed & 84.8 & 1$\times$16 & 176.6 & 308.3 \\
+\addlinespace[2pt]
+UDP & ranked & 3 & mixed & 20.5 & 1$\times$16 & 770.8 & 1039.4 \\
+\addlinespace[2pt]
+AF\_XDP & ranked & 1 & mixed & 79.9 & 1$\times$16 & 186.3 & 278.7 \\
+\addlinespace[2pt]
+AF\_XDP & ranked & 3 & mixed & 22.6 & 1$\times$32 & 1399.9 & 1836.4 \\
+\addlinespace[2pt]
+RDMA (RoCE) & ranked & 1 & mixed & 52.9 & 1$\times$16 & 290.5 & 430.2 \\
+\addlinespace[2pt]
+RDMA (RoCE) & ranked & 3 & mixed & 21.1 & 1$\times$16 & 743.3 & 1008.9 \\
+\bottomrule
+\end{tabular}

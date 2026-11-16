@@ -1,0 +1,7 @@
+== one of three members down: killed the members on ports 16703 at 1794856847618 ms since the epoch (8 s after the start)
+ADP-RESULT role=c node=c01 backend=udp member_role=client port=16704 replicas=3 workload=50 registers=1024 dist=uniform reads=ranked outstanding=8 payload=16 ops=1000000 warmup=2000 gets=499414 updates=500586 fast_reads=0 aborts=0 aborts_per_op=0.000 refreshes_per_op=0.000 rounds_per_op=2.000 load_start_ms=1794856841650 window_start_ms=1794856844650 window_end_ms=1794856851222 window_ops=1000007 window_ms=6571.642 thr_ops_s=152170 p50_us=51.04 p99_us=61.12 p999_us=71.04 get_p50_us=51.04 get_p99_us=61.12 get_p999_us=70.88 upd_p50_us=51.04 upd_p99_us=61.17 upd_p999_us=71.08 max_us=175.67
+== two of three members down: killed the members on ports 16702 16703 at 1794856860700 ms since the epoch (8 s after the start)
+the client exited:
+[WARNING] register p492: replica 1 at position 1 silent for 1007 ms (the bound: 1000 ms): marked unreachable (the engine's mark; its next frame takes it back); this node's backend so far: 0 send(s) dropped, 0 send completion(s) failed, 0 receive error(s)
+[WARNING] register p492: replica 2 at position 2 silent for 1007 ms (the bound: 1000 ms): marked unreachable (the engine's mark; its next frame takes it back); this node's backend so far: 0 send(s) dropped, 0 send completion(s) failed, 0 receive error(s)
+fatal: active disk paxos: a round failed (a replica is unreachable or holds another register)

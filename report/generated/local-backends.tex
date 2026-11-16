@@ -1,0 +1,15 @@
+\begin{tabular}{@{}llrrrrl@{}}
+\toprule
+Backend & Load & Runs & Rounds/op & Refreshes/op & Aborts/op & Every client loaded \\
+\midrule
+UDP & 1$\times$1 & 3 & 2.00 & 0.00 & 0.00 & yes \\
+UDP & 1$\times$16 & 3 & 2.00 & 0.00 & 0.00 & yes \\
+UDP & 2$\times$16 & 3 & 2.54 {\scriptsize (2.53--2.55)} & 0.30 {\scriptsize (0.30--0.31)} & 0.01 & yes \\
+UDP & 1$\times$64 & 3 & 2.00 & 0.00 & 0.00 & yes \\
+\addlinespace[2pt]
+AF\_XDP & 1$\times$1 & 3 & 2.00 & 0.00 & 0.00 & yes \\
+AF\_XDP & 1$\times$16 & 3 & 2.00 & 0.00 & 0.00 & yes \\
+AF\_XDP & 2$\times$16 & 3 & 2.93 {\scriptsize (2.93--2.94)} & 0.30 {\scriptsize (0.29--0.30)} & 0.02 & yes \\
+AF\_XDP & 1$\times$64 & 3 & 2.00 & 0.00 & 0.00 & yes \\
+\bottomrule
+\end{tabular}

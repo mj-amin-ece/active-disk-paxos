@@ -1,0 +1,21 @@
+# Reruns of the UDP points with 3 members and 1 client on the cluster of four VMs, after the campaign's run of
+# udp_n3_mixed_ranked_c1_o64 saw its 64 operations in flight stall once, together, for 289 ms. Columns of campaign.py
+# table: clients, outstanding, p50 and p99 (us), rounds per operation, loaded, the slowest operation (us).
+== rerun 1
+clients,outstanding,p50_us,p99_us,rounds_per_op,loaded,max_us
+1,1,250.81,333.53,2.00,yes,693.60
+1,2,232.84,328.51,2.00,yes,2352.25
+1,4,263.52,366.99,2.00,yes,1298.07
+1,8,366.80,511.35,2.00,yes,1008.78
+1,16,725.81,947.29,2.00,yes,1467.58
+1,32,1635.73,3301.13,2.00,yes,4256.54
+1,64,5744.48,6450.68,2.00,yes,6880.44
+== rerun 2
+clients,outstanding,p50_us,p99_us,rounds_per_op,loaded,max_us
+1,1,215.87,292.94,2.00,yes,657.47
+1,2,244.14,337.23,2.00,yes,2477.96
+1,4,285.08,381.53,2.00,yes,714.40
+1,8,357.56,509.07,2.00,yes,2634.82
+1,16,718.50,944.21,2.00,yes,1521.79
+1,32,1510.42,2156.30,2.00,yes,4357.76
+1,64,5902.07,6601.28,2.00,yes,8615.83
