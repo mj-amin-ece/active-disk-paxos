@@ -160,6 +160,8 @@ def coarse(point: Point, depth: int = CLIENT_DEPTH) -> bool:
 
 def selected(args: argparse.Namespace) -> list[Point]:
     """The points the command line selects, the coarse pass first."""
+    if any(count >= args.nodes for count in args.servers):
+        raise SystemExit(f"--servers {args.servers} must leave a client node among the --nodes {args.nodes}")
     series = list(args.backends) + (["rdma_ib"] if args.ipoib else [])
     points = grid(series, args.servers, args.workloads, args.reads, args.depth, args.nodes)
     first = [point for point in points if coarse(point, args.depth)]

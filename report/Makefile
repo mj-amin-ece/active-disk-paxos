@@ -1,6 +1,6 @@
-# The report: `make` builds adp_report.pdf; `make tables` regenerates its tables and figures first, from the local
-# run's CSV and the campaign's (a CSV that does not exist yet is skipped).
-CSV ?= ../results/adp/local/adp-local.csv ../results/adp/adp.csv
+# The report: `make` builds adp_report.pdf; `make tables` regenerates its tables and figures first, from the CSVs of the
+# local run, of the cluster of VMs and of the CloudLab campaign (a CSV that does not exist yet is skipped).
+CSV ?= ../results/adp/local/adp-local.csv ../results/adp/limavm/adp-limavm.csv ../results/adp/adp.csv
 
 # The build runs in build/, so an editor that compiles the .tex beside it on every save cannot write the same .aux
 # meanwhile; two writers of one .aux have broken the build here. The PDF is then copied beside the sources.

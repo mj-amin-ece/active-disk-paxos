@@ -18,7 +18,7 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 | `sweep.py` | rewrites the randomized test into a sweep of many seeds, replica counts and client counts (in a scratch clone) |
 | `netns.sh` | the network namespaces of `local.py --netns`: one per process, joined by a bridge (`up`, `down`) |
 | `backends.sh` | through the namespaces, the same points over UDP and AF_XDP, three times each: the protocol's counters per backend |
-| `failure.sh` | on the loopback, one member killed in the middle of a window, then two of three |
+| `failure.sh` | on the loopback, a baseline, then one member killed in the middle of a window (checked), then two of three |
 
 ## The grid
 

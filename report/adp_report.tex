@@ -91,8 +91,9 @@ closed-loop benchmark program with $N$ operations in flight per client, an Ansib
 driver over the project's whole grid, and the plotting pipeline. All of it is written against the
 backend-neutral register API, with one binary for UDP, AF\_XDP and RDMA. It has run on all three on local
 VMs: UDP and AF\_XDP between network namespaces of one VM, and all three, RDMA over Soft-RoCE, on a cluster of four
-VMs, where the Ansible play and the campaign also ran end to end. A failure run shows the register keep working with
-one replica of three killed. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
+VMs. There the Ansible play and the campaign ran end to end on 48 points of a reduced grid: one and three members,
+the mixed workload, the ranked read. One failure run, over UDP on one machine, kept completing operations with one
+replica of three killed; it checks completion, not values. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
 pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is scripted, one command per
 testbed, and its figures slot into this document automatically.
 \end{abstract}
@@ -877,7 +878,7 @@ tag rule, and showed why the obvious compression is wrong) and the leader oracle
 implementation is verified by adversarial randomized schedules against a linearizability checker, confirmed
 by mutation testing. The benchmark framework is built to run the assignment's whole grid on the three backends and
 two testbeds with one command each, and turns the result files into the figures of this report. It ran end to end on
-a local cluster of four VMs over all three backends. What remains is the campaign on CloudLab itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
+a local cluster of four VMs over all three backends, for 48 points of a reduced grid. What remains is the campaign on CloudLab itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
 predictions, not results.
 
 \begin{thebibliography}{10}

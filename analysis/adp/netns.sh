@@ -17,6 +17,10 @@ down() {
 
 up() {
   local count=$1 i
+  if [ "$count" -lt 1 ] || [ "$count" -gt 7 ]; then
+    echo "netns.sh: from 1 to 7 namespaces" >&2
+    exit 1
+  fi
   down
   sudo ip link add adpbr type bridge
   sudo ip link set adpbr up

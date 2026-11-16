@@ -173,11 +173,15 @@ def main() -> int:
     args = top.parse_args()
     if args.backend != "udp" and not args.netns:
         top.error("a backend other than udp needs --netns: on the loopback every process shares one interface")
+    if args.netns and args.backend == "rdma":
+        top.error("rdma does not run between namespaces (Soft-RoCE stays in the first one): use a cluster of VMs")
 
     if args.points:
         points = [tuple(int(part) for part in word.split("x")) for word in args.points]
     else:
         points = ladder(args.clients, args.depth)
+    if args.netns and max(args.servers) + max(clients for clients, _ in points) > 7:
+        top.error("--netns has seven namespaces (netns.sh): the members and the clients of a point must fit in them")
     Path(args.out).mkdir(parents=True, exist_ok=True)
     for servers in args.servers:
         for workload in args.workloads:

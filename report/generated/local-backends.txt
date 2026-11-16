@@ -1,4 +1,3 @@
-sc-ok
 == udp 1
 series,clients,outstanding,throughput_ops,p50_us,p99_us,aborts_per_op,refreshes_per_op,rounds_per_op,source,loaded,max_us
 udp,1,1,104775.00,9.21,12.62,0.00,0.00,2.00,dumps,yes,104.83

@@ -145,19 +145,21 @@ parentheses where they differ (raw output: \code{report/generated/local-ablation
 \label{sec:without}
 
 \begin{keypoint}[What these runs show]
-They show that the same binary, the Ansible play and the campaign work on UDP, AF\_XDP and RDMA, and that the
-protocol's counters behave alike on all three. They run on virtual network devices and software RDMA on one Mac,
-so their throughput and latency say nothing about the backends, and we do not compare them.
+They show that the same binary, the Ansible play and the campaign work on UDP, AF\_XDP and RDMA. With one client,
+every backend costs exactly 2.00 rounds per operation. With several clients, the counters agree across the three
+backends on the cluster of VMs, where the contended points have one member. With three members in one VM, AF\_XDP
+needs more rounds than UDP. The runs use virtual network devices and software RDMA on one Mac, so their throughput
+and latency say nothing about the backends, and we do not compare them.
 \end{keypoint}
 
-\paragraph{Three backends in one VM.}
+\paragraph{Two backends in one VM.}
 \code{analysis/adp/backends.sh} puts every process in a network namespace of its own, so every message crosses a veth
 pair and a bridge. It runs three members with the mix at four loads, three times on UDP and three times on
 AF\_XDP (\cref{tab:local-backends}). Every run completed, and every client was loading before any window opened.
 With one client, both backends cost exactly 2.00 rounds per operation. With two, they refresh 0.30 times per
-operation and cost 2.53 to 2.55 rounds on UDP and 2.93 to 2.94 on AF\_XDP. The protocol is the same, so the gap is
-one of timing: on the slower path the two clients' operations overlap longer, and a swap more often meets a slot the
-other changed. The XDP program attached in driver mode (\code{xdp}) on the veth interfaces, which have no zero-copy
+operation and cost 2.53 to 2.55 rounds on UDP and 2.93 to 2.94 on AF\_XDP. The refreshes and the few aborts
+account for about 0.3 of those extra rounds on both backends. The rest are rounds repeated within a phase, after a
+swap that found the slot changed, and AF\_XDP has more of them. We did not establish why. The XDP program attached in driver mode (\code{xdp}) on the veth interfaces, which have no zero-copy
 mode. RDMA cannot run this way: Soft-RoCE does not cross network namespaces on the VM's kernel (6.8).
 
 \begin{table}[h]
@@ -175,11 +177,16 @@ virtual network, each with a Soft-RoCE device. The campaign drove the Ansible pl
 CloudLab, with \code{--nodes 4}: one and three members, the mix, and UDP, AF\_XDP and RDMA. All 48 points completed.
 Every point had \code{loaded = yes}, so the clients' windows overlapped across separate machines, and every result
 file came back with its latency dumps. Every one-client point cost exactly 2.00 rounds per operation. At the most
-loaded point of each curve, the three backends agree within 0.01 on every counter (\cref{tab:limavm-counters}). One
-run, UDP with three members and one client at 64 operations in flight, saw its 64 operations stall together once,
-for 289\,ms, with no abort. Two reruns of that curve had their slowest operations at 6.9 and 8.6\,ms
-(\code{report/generated/local-limavm-reruns.txt}). The likely cause is the VMs' shared host or their user-space
-network, but we did not establish it.
+loaded point of each curve, the three backends agree within 0.01 on every counter (\cref{tab:limavm-counters}).
+With four nodes, those points have either one member and three clients or three members and one client, so RDMA
+never ran with contention against three members.
+
+Two points of one curve ran badly once: UDP with three members and one client. At 32 operations in flight, 5\,770 of
+the 50\,000 measured operations took over 10\,ms, the slowest 69\,ms, and the throughput fell to 5.8\,kops/s from
+20.5 at 16. At 64, the 64 operations in flight stalled together once for 289\,ms, and 501 more took 10 to 20\,ms.
+None of them aborted. Two reruns of the curve had their slowest operations at 4.3 and 4.4\,ms at 32, and at 6.9 and
+8.6\,ms at 64 (\code{report/generated/local-limavm-reruns.txt}). The likely cause is the VMs' shared host or their
+user-space network, but we did not establish it.
 
 \begin{table}[h]
 \centering\small
@@ -191,9 +198,11 @@ RDMA is Soft-RoCE. Result files: \code{results/adp/limavm/}.}
 
 \paragraph{Failures.}
 \code{analysis/adp/failure.sh} runs three members and one client on the loopback, 8 operations in flight, and a
-window of 1\,000\,000 operations; its raw output is \code{report/generated/\allowbreak local-failure.txt}. Killing one member 3.0\,s
-into the 6.6\,s window changed nothing visible. The client completed every operation at 2.00 rounds each, its slowest
-in 0.18\,ms, because every round closes on the two live replicas. Killing two of the three leaves no majority. After
+window of 1\,000\,000 operations; its raw output is \code{report/generated/\allowbreak local-failure.txt}. With every
+member up, the median latency was 57\,µs and the slowest operation 0.39\,ms. Killing one member 3.0\,s into a
+6.5\,s window, which the script checks, changed nothing visible: the client completed every operation at 2.00 rounds
+each, with a median of 51\,µs and its slowest in 0.38\,ms, because every round closes on the two live replicas.
+This is one run, over UDP on one machine, killing the same member each time. Killing two of the three leaves no majority. After
 the engine's 1\,s bound, the round failed, and the client stopped with an error rather than hang or return a value.
 The benchmark checks no values: correctness under failures rests on the argument of \cref{sec:design} and on the
 randomized tests, whose schedules drop messages.
