@@ -5,7 +5,7 @@
 // Hand-built schedules cover a lone operation, a higher ballot aborting a lower one, and the own block among the
 // blocks seen. Randomized schedules follow, with writes that land after their round closed, validated by a
 // linearizability check over the tags. The tests at the bottom drive the real DiskPaxosRegister on the single-node
-// cluster, which needs no wire.
+// cluster, which needs no wire. It runs alone on its key, then against another client's block with a higher ballot.
 #include "disk_paxos_core.h"
 #include "privilege.h"
 
@@ -380,7 +380,9 @@ std::string_view run_random_schedule(unsigned seed, std::size_t disk_count, std:
   std::uniform_int_distribution<int> percent(0, 99);
   std::uniform_int_distribution<std::size_t> backoff_turns(0, 6);
 
-  for (int step = 0; step < 4000; ++step) {
+  // More disks and clients mean more requests and more aborts per operation: the steps grow with them.
+  const std::size_t steps = 2000 * disk_count * clients;
+  for (std::size_t step = 0; step < steps; ++step) {
     // A write of a closed round may land at any time, or never; a disk drops it below its client's last write.
     if (!stale.empty() && percent(generator) < 15) {
       std::uniform_int_distribution<std::size_t> pick(0, stale.size() - 1);
@@ -396,10 +398,6 @@ std::string_view run_random_schedule(unsigned seed, std::size_t disk_count, std:
     const std::size_t index = pick_client(generator);
     Client &client = runners[index];
     if (!client.operation.has_value() || client.operation->phase() == Phase::COMMITTED) {
-      if (client.operation.has_value()) {
-        record_end(history, *pending[index], client, ++clock);
-        ++completed;
-      }
       const bool write = coin(generator) == 1;
       const Value value = write ? next_value++ : 0;
       client.operation.emplace(write, value, client.wid, client.index, clients, disk_count, client.own, client.floors);
@@ -427,6 +425,12 @@ std::string_view run_random_schedule(unsigned seed, std::size_t disk_count, std:
     if (round_complete(client)) {
       close_round(client, stale, backoff_turns(generator));
     }
+    // The operation ends at its commit: an operation that starts after it is not concurrent with it.
+    if (client.operation->phase() == Phase::COMMITTED && pending[index].has_value()) {
+      record_end(history, *pending[index], client, ++clock);
+      pending[index].reset();
+      ++completed;
+    }
   }
 
   // A write still in flight may have installed its tag: record it, completing nothing.
@@ -435,10 +439,7 @@ std::string_view run_random_schedule(unsigned seed, std::size_t disk_count, std:
     if (!pending[index] || !client.operation.has_value() || !client.operation->is_write()) {
       continue;
     }
-    if (client.operation->phase() == Phase::COMMITTED) {
-      record_end(history, *pending[index], client, ++clock);
-      ++completed;
-    } else if (client.operation->write_tag() != 0) {
+    if (client.operation->write_tag() != 0) {
       HistoryEntry entry = *pending[index];
       entry.tag = client.operation->write_tag();
       history.push_back(entry);
@@ -470,9 +471,9 @@ TEST(DiskPaxosProtocol, RandomizedSchedulesLinearize) {
         const std::string_view violation = run_random_schedule(seed, disk_count, clients, completed);
         ASSERT_TRUE(violation.empty()) << "disks " << disk_count << " clients " << clients << " seed " << seed << ": "
                                        << violation;
-        // A smoke check of liveness, not a bound.
-        ASSERT_GE(completed, 5U) << "disks " << disk_count << " clients " << clients << " seed " << seed
-                                 << ": the schedule made no progress";
+        // A smoke check of liveness, not a bound: the fewest seen in a schedule is above 100.
+        ASSERT_GE(completed, 50U) << "disks " << disk_count << " clients " << clients << " seed " << seed
+                                  << ": the schedule made no progress";
       }
     }
   }
@@ -481,8 +482,7 @@ TEST(DiskPaxosProtocol, RandomizedSchedulesLinearize) {
 // --- the driver against the real primitives ---
 //
 // The register handle runs over the real registers::Register and registers::Batch on the single-node cluster. There
-// one client owns the key, its read rounds have no other block to read, and every write round is served from the
-// node's own slot. The tests skip where binding a socket to a device needs root.
+// every round is served from the node's own slot. The tests skip where binding a socket to a device needs root.
 
 TEST(DiskPaxosDriver, SingleNodeReadsBackItsWrites) {
   if (test_support::bind_to_device_needs_root()) {
@@ -513,4 +513,31 @@ TEST(DiskPaxosDriver, SingleNodeReadsBackItsWrites) {
     (void) instance.step(std::chrono::milliseconds(1));
   }
   EXPECT_EQ(*seen, 11U);
+}
+
+// The key has three blocks and the handle plays the middle client, so its read rounds open two batches, which the node
+// serves inline. The block of client 0, written beforehand through its register, holds a committed write under a
+// higher ballot. The first ballot of the handle aborts on it and backs off; the retry starts above it and reads it.
+TEST(DiskPaxosDriver, AnotherClientsHigherBallotAbortsThenItsWriteIsRead) {
+  if (test_support::bind_to_device_needs_root()) {
+    GTEST_SKIP() << test_support::BIND_TO_DEVICE_REASON;
+  }
+
+  auto instance = commpass::Commpass::init("lo");
+  disk_paxos::DiskPaxosRegister<std::uint64_t> handle(instance, {"dp/k/0", "dp/k/1", "dp/k/2"}, 1);
+  const auto other = static_cast<std::uint16_t>(handle.block_register(0).wid() + 1);
+  const std::uint64_t ballot = ballot_of(3, other);
+  const Block<std::uint64_t> committed{.mbal = ballot, .bal = ballot, .value_tag = ballot_of(1, other), .value = 42};
+  handle.block_register(0).write(0, committed);
+
+  EXPECT_EQ(handle.read(), 42U);
+  const auto &statistics = handle.statistics();
+  EXPECT_EQ(statistics.aborts, 1U);
+  EXPECT_EQ(statistics.attempts, 2U);
+  EXPECT_EQ(statistics.rounds, 6U) << "the aborted ballot's two rounds, then the four of the retry";
+
+  handle.write(7);
+  EXPECT_EQ(handle.read(), 7U);
+  EXPECT_EQ(statistics.aborts, 1U) << "the next ballots start above the ballot the handle saw";
+  EXPECT_EQ(handle.block_register(0).read(0).mbal, ballot) << "a client writes its own block only";
 }

@@ -34,7 +34,7 @@
  * dp_ycsb: the closed-loop, YCSB-style benchmark of the Disk Paxos register (`disk_paxos_core.h`), the bonus of the
  * group project. It is adp_ycsb with the other protocol: member processes host the disks and serve; client processes
  * keep `<outstanding>` operations in flight, each on a key of its own. A key is one register per client process, its
- * blocks. The clients are the peers whose name starts with `c`, in peer-list order; a client's index among them names
+ * blocks. The clients are the peers whose name starts with `c`, sorted by name; a client's index among them names
  * its block. Each client records every operation in <dump_dir>/<node>.csv, prints one `DP-RESULT` line, and keeps its
  * load on until the harness reaps it.
  *
@@ -195,7 +195,7 @@ struct Config {
   std::uint64_t payload{0};
   bool zipf{false};
   commpass::Commpass::RemoteNodesList peers;
-  std::vector<std::string> clients;  ///< the client peers' names, in peer-list order
+  std::vector<std::string> clients;  ///< the client peers' names, sorted: the same order on every node
 };
 
 /** Checks the shape of the parsed words. Throws `examples::args::Usage` on a bad one. */
@@ -256,6 +256,7 @@ Config parse(int argc, char **argv) {
       config.clients.push_back(name);
     }
   }
+  std::ranges::sort(config.clients);  // the order names the blocks, so it must not depend on a node's peer list
 
   if (config.dist_token == "zipf") {
     config.zipf = true;
@@ -543,11 +544,17 @@ int run_bench(const Config &config) {
                                                            .role = config.role,
                                                            .port = static_cast<std::uint16_t>(config.port)});
 
-  // A client's block index is its position among the clients; a member issues nothing, and takes index 0.
+  // A client's block index is its position among the clients; a member issues nothing, and takes index 0. A client
+  // outside the c names would share a block with another writer, and a member among them would add a block nobody
+  // writes: both are refused.
   const std::string my_name = instance.local_system().name();
   const auto client_position = std::ranges::find(config.clients, my_name);
-  const std::size_t self =
-      client_position == config.clients.end() ? 0 : static_cast<std::size_t>(client_position - config.clients.begin());
+  const bool named_client = client_position != config.clients.end();
+  if (named_client != (config.role == commpass::system::Role::CLIENT)) {
+    std::cerr << my_name << ": a client's name starts with c, and only a client's\n";
+    return 1;
+  }
+  const std::size_t self = named_client ? static_cast<std::size_t>(client_position - config.clients.begin()) : 0;
 
   typename ClosedLoop<N>::Registers regs;
   regs.reserve(config.registers);

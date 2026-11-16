@@ -348,8 +348,9 @@ def write_dp_comparison(source: Path, target: Path) -> None:
     ):
         protocol, clients, outstanding, percent = key
         complete = [records for records in runs[key] if len(records) == int(clients)]
-        if not complete:
-            continue
+        if len(complete) != len(runs[key]):
+            # The caption promises the median of every run: a run without all its records is a broken run.
+            raise SystemExit(f"{source}: {key} has {len(runs[key]) - len(complete)} run(s) without a record per client")
         group = (clients, outstanding, percent)
         if previous is not None and previous != group:
             lines.append("\\addlinespace[2pt]")

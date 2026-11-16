@@ -25,10 +25,11 @@ client restart, and the refresh, catch-up and landing prediction of the Active D
 ```sh
 cmake --build --preset debug --target commpass_protocols_test
 ./build/debug/examples/protocols/commpass_protocols_test --gtest_filter='DiskPaxos*'
-python3 analysis/dp/mutate.py
+python3 analysis/dp/mutate.py > report/generated/local-dp-mutations.txt
 cmake --build --preset release --target dp_ycsb adp_ycsb
 bash analysis/dp/compare.sh > report/generated/local-dp-comparison.txt
 python3 report/make_tables.py results/adp/local/adp-local.csv
 ```
 
-The last step writes the comparison's table, `report/generated/local-dp-comparison.tex`, which the report includes.
+The mutation run and the comparison write the raw files the report quotes. The last step writes the comparison's
+table, `report/generated/local-dp-comparison.tex`, which the report includes.

@@ -385,6 +385,14 @@ class DiskPaxosRegister {
   /** The disks: the MEMBER-role nodes. */
   [[nodiscard]] std::size_t disks() const { return m_blocks[m_self].replicas(); }
 
+  /**
+   * The register of the blocks of client `client`, for a test that plays another client's block. Writing the own
+   * block through it breaks the protocol. Throws `std::logic_error` when `client` is not below the number of blocks.
+   */
+  [[nodiscard]] commpass::registers::Register<Block<T>> &block_register(std::size_t client) {
+    return m_blocks[checked_index(client, m_blocks.size())];
+  }
+
  private:
   /** `index`, when it names one of `count` blocks. Throws `std::logic_error` otherwise. */
   static std::size_t checked_index(std::size_t index, std::size_t count) {
@@ -424,6 +432,22 @@ class DiskPaxosRegister {
     }
     ++m_statistics.rounds;  // a round that sends nothing costs no round trip, and is not counted
 
+    // An engine that refuses a batch ends the operation before the throw, so the handle is not left busy.
+    try {
+      send_round(requests);
+    } catch (...) {
+      m_awaiting = false;
+      abandon();
+      throw;
+    }
+    if (m_pending == 0) {
+      close_round();
+    }
+  }
+
+  /** Put the round's requests on one batch per client register, then await each batch. */
+  void send_round(const std::vector<Request<T>> &requests) {
+    assert(m_operation.has_value() && "a round belongs to an operation");
     std::vector<std::size_t> touched;
     for (const Request<T> &request : requests) {
       auto &slot = m_batches[request.client];
@@ -440,10 +464,10 @@ class DiskPaxosRegister {
 
     m_requests = requests;
     m_pending = touched.size();
-    const bool write_round = requests.front().is_write;
-    const std::size_t per_batch = write_round ? m_operation->needed() : requests.size() / touched.size();
-    // A batch may complete inside its own await_async (a single node serves inline): the round then closes after the
-    // loop, which still reads the batches the close would reset.
+    // A write round is one batch that needs a majority; a read round's answers split evenly over its batches.
+    const std::size_t per_batch = m_operation->needed() / touched.size();
+    // A batch may complete inside its own await_async, since a single node serves inline. The round then closes in
+    // issue_round, after this loop, which still reads the batches the close would reset.
     m_awaiting = true;
     for (const std::size_t client : touched) {
       if (auto &batch = m_batches[client]; batch.has_value()) {
@@ -451,9 +475,6 @@ class DiskPaxosRegister {
       }
     }
     m_awaiting = false;
-    if (m_pending == 0) {
-      close_round();
-    }
   }
 
   /** One batch of the round completed; the round closes when all of them did. */
@@ -474,8 +495,7 @@ class DiskPaxosRegister {
     assert(m_operation.has_value() && "a round belongs to an operation");
     const bool write_round = !m_requests.empty() && m_requests.front().is_write;
     if (m_round_failed && write_round) {
-      m_operation.reset();
-      m_on_done = nullptr;
+      abandon();
       throw std::runtime_error("disk paxos: no majority of disks acknowledged a block");
     }
     if (m_round_failed) {
@@ -528,6 +548,16 @@ class DiskPaxosRegister {
       m_timer.arm(after);
     } else {
       m_timer = m_instance.timeout(after, commpass::async::Policy::AUTO, [this] { retry(); });
+    }
+  }
+
+  /** End the operation in flight without completing it, before a throw: the handle can start another. */
+  void abandon() {
+    m_operation.reset();
+    m_on_done = nullptr;
+    m_requests.clear();
+    for (auto &batch : m_batches) {
+      batch.reset();
     }
   }
 

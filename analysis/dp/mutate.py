@@ -73,7 +73,7 @@ MUTATIONS = [
 
 
 def tests() -> list[str]:
-    """The full names of the Active Disk Paxos tests of the binary."""
+    """The full names of the Disk Paxos tests of the binary."""
     listing = subprocess.run(
         [BINARY, "--gtest_list_tests", "--gtest_filter=DiskPaxos*"], capture_output=True, text=True, check=True
     ).stdout

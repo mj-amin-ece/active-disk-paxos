@@ -510,8 +510,9 @@ A key is one register per client process: each client's block, with a replica sl
 An operation is a ballot of two phases.
 Each phase writes the block of the client to the disks with plain writes on the message plane.
 It then reads the blocks of the other clients from the disks that acknowledged, with plain reads.
-The clients are the peers whose name starts with `c`, in peer-list order, and a client's position among them names its
+The clients are the peers whose name starts with `c`, sorted by name, and a client's position among them names its
 block.
+A client-role process outside the `c` names, or a member among them, exits with an error.
 The words are those of `adp_ycsb` without `<ranked\|fast>`, with `<keys>` for `<registers>`.
 `<outstanding>` times the other clients must stay within 64, the engine's batches.
 Each client writes the same dump and prints `DP-RESULT role=c …`, then keeps its load on until it is killed.
