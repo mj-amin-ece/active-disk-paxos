@@ -235,7 +235,9 @@ For the protocol and the two planes it runs on, see
   Distributed Computing 2005). The disks are replaced by active objects with a
   read-modify-write primitive, so the number of processes need not be known.
 
-Reference reading: there is no pseudocode, and nothing in the tree implements it.
+There is no pseudocode. Disk Paxos is implemented as the bonus of the distributed systems project, a read/write
+register in `examples/protocols/disk_paxos_core.h`, and Active Disk Paxos as its main part, in
+`examples/protocols/active_disk_paxos_core.h`.
 Consensus written over the registers of the one-sided plane is the follow-up these
 two papers inform. Those registers are the `read_word`, `write_word` and `cas_word` of
 [`backends::OneSided`](../programming-model/backends.md#communication-primitives)

@@ -26,7 +26,7 @@ tests/          Google Test suites: unit/<area>/ (commpass_test) and privileged/
 tools/          Scripts the tests and the plays call: the two-process smoke, the install consumer, the killer of the killed-replica cells; ci/ is the container of the workflow's environment behind `just check-ubuntu`
 cmake/          The package config template (find_package(commpass CONFIG)) and the script that embeds the BPF objects
 algos/          Research pseudocode and PDFs (READ-ONLY reference)
-analysis/       The measurement and check tooling (loc: the lines-of-code count behind the paper; exceptions: the throw census and the exception map; layering: the include-layer check; docs: the docs-path check; milestone: the milestone scripts of a hardware tier and, under figures/, the campaign of the paper's figures; readability: the comment, paragraph, prose, bit-operation and abbreviation checks and the lint's runner; adp: the Active Disk Paxos campaign of the group project)
+analysis/       The measurement and check tooling (loc: the lines-of-code count behind the paper; exceptions: the throw census and the exception map; layering: the include-layer check; docs: the docs-path check; milestone: the milestone scripts of a hardware tier and, under figures/, the campaign of the paper's figures; readability: the comment, paragraph, prose, bit-operation and abbreviation checks and the lint's runner; adp: the Active Disk Paxos campaign of the group project; dp: the Disk Paxos bonus of the group project)
 cloudlab/       The CloudLab profile, the presets, the inventory generator, the scenario matrix and its comparison (cloudlab/README.md); a tier's matrix file goes under .matrix/baselines/, which git ignores
 ansible/        The plays (commpass/, electrode/), the roles (roles/), the inventories (ansible/README.md)
 report/         The report of the group project (Active Disk Paxos): adp_report.tex, its results sections and make_tables.py, which writes generated/ and figures/ from the campaign's CSV
@@ -104,6 +104,7 @@ describes. Other mentions link to it and do not duplicate it.
 | Repo quick start | [`README.md`](README.md) | none |
 | The distributed systems 26/27 group project | [`DS_PROJECT.md`](DS_PROJECT.md) | `cloudlab/presets/group*.json`, the recipes of `justfile` it names |
 | The Active Disk Paxos register and its campaign (group L) | [`analysis/adp/README.md`](analysis/adp/README.md) | `examples/protocols/active_disk_paxos_core.h`, `examples/adp_ycsb.cpp`, `ansible/commpass/adp_ycsb.yaml`, `analysis/adp/*.py` |
+| The Disk Paxos register, the group project's bonus (group L) | [`analysis/dp/README.md`](analysis/dp/README.md) | `examples/protocols/disk_paxos_core.h`, `examples/dp_ycsb.cpp`, `analysis/dp/*` |
 | Agent operating instructions | [`AGENTS.md`](AGENTS.md) (this file) | none |
 
 ## Install dependencies

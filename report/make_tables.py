@@ -316,6 +316,58 @@ def write_backends(source: Path, target: Path) -> None:
     target.write_text("\n".join(lines) + "\n")
 
 
+def write_dp_comparison(source: Path, target: Path) -> None:
+    """The bonus's comparison of Disk Paxos with Active Disk Paxos, from the output of `analysis/dp/compare.sh`.
+
+    Per protocol and point: the counters and the percentiles averaged over the clients and the clients' summed
+    throughput, each the median of the runs with their range."""
+    runs: dict[tuple[str, str, str, str], list[list[dict[str, str]]]] = defaultdict(list)
+    order: list[tuple[str, str, str, str]] = []
+    current: tuple[str, str, str, str] | None = None
+    for raw in source.read_text().splitlines():
+        if raw.startswith("== "):
+            words = raw[3:].split()
+            fields = dict(word.split("=", 1) for word in words[1:])
+            current = (words[0], fields["clients"], fields["outstanding"], fields["pct"])
+            if current not in order:
+                order.append(current)
+            runs[current].append([])
+        elif raw.startswith(("DP-RESULT", "ADP-RESULT")) and current is not None:
+            runs[current][-1].append(fields_of(raw))
+    names = {"dp": "DP", "adp": "ADP"}
+    workloads = {"100": "read", "0": "write", "50": "mixed"}
+    lines = [
+        "\\begin{tabular}{@{}lllrrrrr@{}}",
+        "\\toprule",
+        "Load & Workload & Protocol & Rounds/op & Aborts/op & p50 (µs) & p99 (µs) & kops/s \\\\",
+        "\\midrule",
+    ]
+    previous = None
+    for key in sorted(
+        order, key=lambda key: (int(key[1]) * int(key[2]), key[1], ["100", "0", "50"].index(key[3]), key[0] != "dp")
+    ):
+        protocol, clients, outstanding, percent = key
+        complete = [records for records in runs[key] if len(records) == int(clients)]
+        if not complete:
+            continue
+        group = (clients, outstanding, percent)
+        if previous is not None and previous != group:
+            lines.append("\\addlinespace[2pt]")
+        previous = group
+
+        def mean(field: str, complete: list[list[dict[str, str]]] = complete) -> list[float]:
+            return [sum(float(record[field]) for record in records) / len(records) for records in complete]
+
+        throughput = [sum(float(record["thr_ops_s"]) for record in records) / 1000 for records in complete]
+        lines.append(
+            f"{clients}$\\times${outstanding} & {workloads[percent]} & {names[protocol]} & "
+            f"{spread(mean('rounds_per_op'), 2)} & {spread(mean('aborts_per_op'), 2)} & {spread(mean('p50_us'))} & "
+            f"{spread(mean('p99_us'))} & {spread(throughput)} \\\\"
+        )
+    lines += ["\\bottomrule", "\\end{tabular}"]
+    target.write_text("\n".join(lines) + "\n")
+
+
 def main() -> int:
     """Write every table and figure the CSVs have the data for."""
     top = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -348,6 +400,7 @@ def main() -> int:
         ("local-contention", write_contention),
         ("local-ablation", write_ablation),
         ("local-backends", write_backends),
+        ("local-dp-comparison", write_dp_comparison),
     ):
         source = GENERATED / f"{name}.txt"
         if source.exists():

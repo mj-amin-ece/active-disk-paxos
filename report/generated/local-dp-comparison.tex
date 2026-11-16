@@ -1,0 +1,26 @@
+\begin{tabular}{@{}lllrrrrr@{}}
+\toprule
+Load & Workload & Protocol & Rounds/op & Aborts/op & p50 (µs) & p99 (µs) & kops/s \\
+\midrule
+1$\times$1 & read & DP & 2.00 & 0.00 & 7.8 {\scriptsize (7.8--11.0)} & 14.6 {\scriptsize (10.4--22.5)} & 118.7 {\scriptsize (91.3--124.8)} \\
+1$\times$1 & read & ADP & 2.00 & 0.00 & 8.0 {\scriptsize (7.9--8.0)} & 8.9 {\scriptsize (8.9--11.9)} & 123.0 {\scriptsize (120.5--123.4)} \\
+\addlinespace[2pt]
+1$\times$1 & write & DP & 2.00 & 0.00 & 7.8 {\scriptsize (7.7--7.8)} & 8.8 {\scriptsize (8.6--8.8)} & 126.1 {\scriptsize (125.2--126.3)} \\
+1$\times$1 & write & ADP & 2.00 & 0.00 & 8.0 & 12.7 {\scriptsize (9.1--13.1)} & 121.2 {\scriptsize (120.8--122.7)} \\
+\addlinespace[2pt]
+1$\times$1 & mixed & DP & 2.00 & 0.00 & 7.8 {\scriptsize (7.7--7.8)} & 8.9 {\scriptsize (8.7--10.3)} & 125.4 {\scriptsize (125.4--127.1)} \\
+1$\times$1 & mixed & ADP & 2.00 & 0.00 & 8.0 {\scriptsize (7.9--8.0)} & 8.9 {\scriptsize (8.8--9.4)} & 122.6 {\scriptsize (122.1--123.2)} \\
+\addlinespace[2pt]
+2$\times$1 & read & DP & 4.64 {\scriptsize (4.63--4.64)} & 0.31 & 15.0 {\scriptsize (14.9--15.0)} & 45.1 {\scriptsize (44.4--45.2)} & 97.5 {\scriptsize (97.3--97.7)} \\
+2$\times$1 & read & ADP & 2.52 {\scriptsize (2.52--2.56)} & 0.01 & 12.1 {\scriptsize (12.1--12.5)} & 19.2 {\scriptsize (17.8--34.6)} & 180.9 {\scriptsize (167.5--182.7)} \\
+\addlinespace[2pt]
+2$\times$1 & write & DP & 4.64 {\scriptsize (4.63--4.64)} & 0.31 {\scriptsize (0.31--0.32)} & 15.1 {\scriptsize (15.0--15.4)} & 50.6 {\scriptsize (47.2--53.9)} & 95.6 {\scriptsize (93.8--97.2)} \\
+2$\times$1 & write & ADP & 2.54 {\scriptsize (2.52--2.57)} & 0.01 & 12.3 {\scriptsize (12.2--12.6)} & 25.4 {\scriptsize (23.4--38.0)} & 174.5 {\scriptsize (156.1--177.3)} \\
+\addlinespace[2pt]
+2$\times$1 & mixed & DP & 4.63 {\scriptsize (4.63--4.64)} & 0.31 & 15.1 {\scriptsize (15.0--16.7)} & 48.0 {\scriptsize (44.6--60.3)} & 96.4 {\scriptsize (89.6--97.6)} \\
+2$\times$1 & mixed & ADP & 2.53 {\scriptsize (2.52--2.53)} & 0.01 & 12.2 & 17.6 {\scriptsize (17.5--20.0)} & 180.9 {\scriptsize (180.4--181.3)} \\
+\addlinespace[2pt]
+2$\times$8 & mixed & DP & 5.12 {\scriptsize (5.12--5.14)} & 0.45 & 103.5 {\scriptsize (103.3--103.7)} & 449.9 {\scriptsize (448.6--467.8)} & 116.2 {\scriptsize (114.0--116.2)} \\
+2$\times$8 & mixed & ADP & 2.67 {\scriptsize (2.65--2.71)} & 0.05 & 86.4 {\scriptsize (85.7--87.5)} & 180.3 {\scriptsize (171.8--209.2)} & 186.4 {\scriptsize (179.3--189.6)} \\
+\bottomrule
+\end{tabular}

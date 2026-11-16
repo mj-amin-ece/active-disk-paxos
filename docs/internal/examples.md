@@ -91,6 +91,7 @@ maps each program to the paper's figure it comes from.
 | `abd_ycsb` | benchmarks | YCSB over a set of registers | `abd_ycsb <iface> <backend> <auto\|message\|onesided> <member\|client> <port> <get_pct> <registers> <zipf\|uniform> <clients> <ops> <warmup> <payload> <dump_dir> name=ip[:port] ...` |
 | `abd_classic` | benchmarks | classic ABD on its own wire protocol | `abd_classic <iface> <backend> <port> <servers> <get_pct> <ops> <warmup> <dump_dir> name=ip[:port] ...` |
 | `adp_ycsb` | benchmarks | Active Disk Paxos, N operations in flight per client | `adp_ycsb <iface> <backend> <member\|client> <port> <get_pct> <registers> <zipf\|uniform> <ranked\|fast> <outstanding> <ops> <warmup> <payload> <dump_dir> name=ip[:port] ...` |
+| `dp_ycsb` | benchmarks | Disk Paxos, N operations in flight per client (the project's bonus) | `dp_ycsb <iface> <backend> <member\|client> <port> <get_pct> <keys> <zipf\|uniform> <outstanding> <ops> <warmup> <payload> <dump_dir> name=ip[:port] ...` |
 
 ### The example backend
 
@@ -502,6 +503,19 @@ The warm-up lasts `<warmup>` completions and at least 3 s.
 Each client writes the same dump and prints `ADP-RESULT role=c …`, then keeps its load on until it is killed.
 The play is `ansible/commpass/adp_ycsb.yaml` (`just adp-ycsb`), and the campaign of the project is
 `analysis/adp/campaign.py`.
+
+`dp_ycsb` benchmarks the Disk Paxos register of the project's bonus, in
+[`disk_paxos_core.h`](https://github.com/swystems/commpass/blob/main/examples/protocols/disk_paxos_core.h).
+A key is one register per client process: each client's block, with a replica slot on every member, the disks.
+An operation is a ballot of two phases.
+Each phase writes the block of the client to the disks with plain writes on the message plane.
+It then reads the blocks of the other clients from the disks that acknowledged, with plain reads.
+The clients are the peers whose name starts with `c`, in peer-list order, and a client's position among them names its
+block.
+The words are those of `adp_ycsb` without `<ranked\|fast>`, with `<keys>` for `<registers>`.
+`<outstanding>` times the other clients must stay within 64, the engine's batches.
+Each client writes the same dump and prints `DP-RESULT role=c …`, then keeps its load on until it is killed.
+`analysis/dp/compare.sh` runs it against `adp_ycsb` on the loopback.
 
 ## The paper's frozen copies
 

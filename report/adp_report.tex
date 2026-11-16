@@ -95,7 +95,8 @@ VMs. There the Ansible play and the campaign ran end to end on 48 points of a re
 the mixed workload, the ranked read. One failure run, over UDP on one machine, kept completing operations with one
 replica of three killed; it checks completion, not values. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
 pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is scripted, one command per
-testbed, and its figures slot into this document automatically.
+testbed, and its figures slot into this document automatically. As a bonus, we implemented and tested the other
+group's protocol, Disk Paxos, on the same API, and compared it with ours on one machine.
 \end{abstract}
 
 \tableofcontents
@@ -157,6 +158,12 @@ File & Lines & Role \\
   failure runs (\cref{sec:without}). \\
 \code{analysis/adp/\allowbreak\{mutate,sweep\}.py} & --- & The mutation testing and the randomized sweep of
   \cref{sec:tests}. \\
+\code{examples/protocols/\allowbreak disk\_paxos\_core.h} & 581 & The bonus: Disk Paxos on the same register API
+  (\cref{sec:bonus}). \\
+\code{examples/protocols/tests/\allowbreak disk\_paxos\_test.cpp} & 516 & 9 tests of the bonus, the randomized
+  linearizability check included. \\
+\code{examples/dp\_ycsb.cpp}, \code{analysis/dp/} & 615 & The bonus's benchmark program, its mutation testing and
+  its comparison with our register. \\
 \code{report/} & --- & This report and the script that turns the campaign's CSV into its tables and figures. \\
 \bottomrule
 \end{tabularx}
@@ -776,6 +783,9 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
 \input{results_section.tex}
 
 %=====================================================================================================================
+\input{bonus_section.tex}
+
+%=====================================================================================================================
 \section{Challenges and how we addressed them}
 \label{sec:challenges}
 
@@ -865,8 +875,9 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
     counters, and resetting them through an epoch, would let the NIC be the active disk on RDMA.
   \item \textbf{A real leader.} A leader-based variant (one proposer per register, elected through commpass's
     failure detectors) would remove aborts and, as in Multi-Paxos, the first phase in steady state.
-  \item \textbf{Bonus items.} Disk Paxos (group D's protocol) on the same API, and a comparison with an external
-    implementation, were out of our time budget.
+  \item \textbf{Bonus items.} Disk Paxos (group D's protocol) is implemented, tested and compared on one machine
+    (\cref{sec:bonus}), without its campaign or restart recovery. A comparison with an external implementation was
+    out of our time budget.
 \end{itemize}
 
 %=====================================================================================================================
@@ -879,7 +890,8 @@ implementation is verified by adversarial randomized schedules against a lineari
 by mutation testing. The benchmark framework is built to run the assignment's whole grid on the three backends and
 two testbeds with one command each, and turns the result files into the figures of this report. It ran end to end on
 a local cluster of four VMs over all three backends, for 48 points of a reduced grid. What remains is the campaign on CloudLab itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
-predictions, not results.
+predictions, not results. The bonus, Disk Paxos on the same API, shows from the other side what the active disk
+buys: with plain read and write, every client needs a block on every disk, and every phase reads them all.
 
 \begin{thebibliography}{10}
 \small

@@ -1,0 +1,9 @@
+9 tests
+own-block-left-out	3	the own block is left out of the blocks seen	TheOwnBlockIsAmongTheBlocksSeen RandomizedSchedulesLinearize SingleNodeReadsBackItsWrites
+higher-ballot-ignored	2	a block with a higher ballot does not abort	AHigherBallotAbortsALowerOne RandomizedSchedulesLinearize
+phase-two-never-aborts	2	only phase 1 aborts on a higher ballot	AHigherBallotAbortsALowerOne RandomizedSchedulesLinearize
+read-round-on-a-majority	1	a read round closes on a majority of reads, not on every acknowledged disk	RandomizedSchedulesLinearize
+write-round-on-one-disk	1	a write round closes on one acknowledgement	RandomizedSchedulesLinearize
+lowest-bal-chosen	1	phase 1 keeps the state of the lowest bal, not the highest	RandomizedSchedulesLinearize
+apply-always-installs	2	APPLY always installs the write (no tag rule)	ApplyIsIdempotentForWritesAndNeutralForReads RandomizedSchedulesLinearize
+tag-per-attempt	1	a write picks a new tag on every ballot	RandomizedSchedulesLinearize

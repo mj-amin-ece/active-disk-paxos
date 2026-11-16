@@ -29,6 +29,7 @@ The parser names are relative to `cloudlab/tools/`.
 | `DSM-PEERS` | `abd` | `records.dsm.parse_peers` |
 | `LOAD-RESULT` | `register_load` | `records.load.parse_result` |
 | `ADP-RESULT` | `adp_ycsb` | `records.common.parse_line` |
+| `DP-RESULT` | `dp_ycsb` | `records.common.parse_line` |
 | `FD-CONFIG` | `fd`, the four clean probes | `records.fd.parse` |
 | `FD-DEATH-PLANNED` | `fd` | `records.fd.parse` |
 | `FD-SUSPECT` | `fd` | `records.fd.parse` |
@@ -255,6 +256,21 @@ The generic parser reads it; it has no typed parser of its own.
 
 Consumers: `adp_ycsb.yaml` asserts one `ADP-RESULT` line per client process, and `analysis/adp/campaign.py` reads
 `thr_ops_s`, `aborts_per_op`, `refreshes_per_op`, `rounds_per_op` and the three wall-clock fields.
+
+## Disk Paxos (`DP-RESULT`)
+
+`dp_ycsb`, the benchmark of the project's bonus, prints one `DP-RESULT` line per client process, after its measured
+window, the way `adp_ycsb` prints its record. The generic parser reads it; it has no typed parser of its own. Its keys
+are those of `ADP-RESULT`, with these differences:
+
+| Key | Unit | Meaning |
+|---|---|---|
+| `disks` | count | the member nodes, which hold the blocks (`replicas` in `ADP-RESULT`) |
+| `clients` | count | the client processes of the peer list, one block each per key |
+| `keys` | count | the size of the key set (`registers` in `ADP-RESULT`) |
+| `rounds_per_op` | ratio | the rounds that sent requests over the operations completed in the window; 4 is the minimum with other clients, 2 alone |
+
+It has no `reads`, `fast_reads` or `refreshes_per_op`: Disk Paxos has one read path and no refresh.
 
 ## Failure detectors (`FD-*`)
 
