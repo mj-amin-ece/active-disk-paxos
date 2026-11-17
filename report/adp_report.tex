@@ -67,10 +67,12 @@
 
 \begin{abstract}
 \noindent
-\textbf{Status of this version: it contains no CloudLab measurement.} The campaign on the xl170 and r320 clusters
-has not been run yet, and its Ansible play has never run against a CloudLab inventory. Every number below comes
-from one Mac: one Linux VM, and a cluster of four VMs cloned from it. Those runs check the protocol, the pipeline and
-the three backends, but they measure no backend's speed.
+\textbf{This version contains the CloudLab campaign.} The project's grid ran on both testbeds of group L: 270
+points on seven xl170 nodes and 360 on seven r320 nodes, where RDMA over native InfiniBand is a fourth series. RDMA
+completes an operation in 11 to 18\,µs unloaded and serves up to 695\,kops/s on the xl170. AF\_XDP reaches 500\,kops/s
+there in zero-copy mode, and UDP at most 82. Adding replicas lowers the peak, as our cost model predicts. On the r320
+the processes had to be pinned off the core that takes the NIC's interrupts: unpinned, a point ran fast or up to
+about 3.5 times slower from one run to the next.
 
 \smallskip\noindent
 This report summarises the final project of group L. We implemented \emph{Active Disk Paxos}
@@ -89,13 +91,13 @@ suite of 20 tests combines hand-built schedules with a linearizability checker o
 schedules. Mutation testing shows that it catches each of the 19 bugs we injected. We also deliver the
 closed-loop benchmark program with $N$ operations in flight per client, an Ansible play, a campaign
 driver over the project's whole grid, and the plotting pipeline. All of it is written against the
-backend-neutral register API, with one binary for UDP, AF\_XDP and RDMA. It has run on all three on local
-VMs: UDP and AF\_XDP between network namespaces of one VM, and all three, RDMA over Soft-RoCE, on a cluster of four
-VMs. There the Ansible play and the campaign ran end to end on 48 points of a reduced grid: one and three members,
+backend-neutral register API, with one binary for UDP, AF\_XDP and RDMA. Before CloudLab it ran on all three on
+local VMs: UDP and AF\_XDP between network namespaces of one VM, and all three, RDMA over Soft-RoCE, on a cluster of
+four VMs. There the Ansible play and the campaign ran end to end on 48 points of a reduced grid: one and three members,
 the mixed workload, the ranked read. One failure run, over UDP on one machine, kept completing operations with one
 replica of three killed; it checks completion, not values. Results from a single-host loopback run, repeated where a conclusion depends on it, validate the
-pipeline and the protocol's counters. The CloudLab campaign on xl170 and r320 is scripted, one command per
-testbed, and its figures slot into this document automatically. As a bonus, we implemented and tested the other
+pipeline and the protocol's counters. On CloudLab the campaign ran the whole grid on both testbeds, one command per
+testbed, and the figures and tables of this document are generated from its result files. As a bonus, we implemented and tested the other
 group's protocol, Disk Paxos, on the same API, and compared it with ours on one machine.
 \end{abstract}
 
@@ -131,7 +133,8 @@ throughput.
 
 \paragraph{What we delivered.}
 \Cref{tab:files} lists the files. In one sentence: a tested protocol core, a benchmark program built to run
-unchanged on the three backends (it has run on all three, on local VMs only), the orchestration that runs one point or the whole grid on a CloudLab
+unchanged on the three backends (it has run on all three, on local VMs and on both CloudLab testbeds), the
+orchestration that runs one point or the whole grid on a CloudLab
 experiment, and the analysis tooling that turns result files into the plots of this report.
 
 \begin{table}[htbp]
@@ -147,11 +150,13 @@ File & Lines & Role \\
   hand-built schedules, a randomized linearizability check, the real driver on a single node. \\
 \code{examples/adp\_ycsb.cpp} & 610 & The benchmark program: members serve; clients run a closed loop with $N$
   operations in flight and print one \code{ADP-RESULT} record. \\
-\code{ansible/commpass/\allowbreak adp\_ycsb.yaml} & 350 & The play: one load point on a CloudLab experiment
-  (\code{just adp-ycsb}). \\
-\code{analysis/adp/campaign.py} & 573 & The grid of the project (270 runs per testbed, 360 with InfiniBand),
+\code{ansible/commpass/\allowbreak adp\_ycsb.yaml} & 360 & The play: one load point on a CloudLab experiment
+  (\code{just adp-ycsb}), with its processes pinned to a core on request. \\
+\code{analysis/adp/campaign.py} & 589 & The grid of the project (270 runs per testbed, 360 with InfiniBand),
   resumable runs, the CSV, the figures. \\
-\code{analysis/adp/local.py} & 190 & The same grid on one Linux host, over the loopback or between network
+\code{analysis/adp/guard.py} & 210 & A campaign that survives node resets and network changes: it re-tunes the
+  cluster, sets aside the results of a rebooted node and resumes. \\
+\code{analysis/adp/local.py} & 194 & The same grid on one Linux host, over the loopback or between network
   namespaces. \\
 \code{analysis/adp/*.sh} & --- & The local comparison with CAS-ABD, the high-contention run, the ablations of
   \cref{sec:local}, the starvation runs of \cref{sec:catchup}, the backend runs between network namespaces and the
@@ -727,15 +732,41 @@ client was loading before any window opened.
 \paragraph{Testbeds.}
 Both CloudLab experiments of group L have seven nodes, created by the instructors from the repository's presets:
 \begin{itemize}[nosep]
-  \item \textbf{xl170} (Utah, preset \code{groupl-xl170}): Intel Xeon E5-2640 v4, Mellanox ConnectX-4 Lx at 25\,GbE.
-    RDMA runs as RoCE v2 on the experiment LAN; AF\_XDP runs in zero-copy mode.
-  \item \textbf{r320} (Apt, preset \code{groupl-r320}): Intel Xeon E5-2450, Mellanox ConnectX-3 (\code{mlx4\_0})
-    with an InfiniBand port and an Ethernet port. The LAN, RoCE and AF\_XDP run on the Ethernet port, with
-    AF\_XDP in copy mode and a single RX queue (\code{just tune}). RDMA additionally runs on native
-    InfiniBand through the IPoIB plane (\code{just rdma}).
+  \item \textbf{xl170} (Utah, preset \code{groupl-xl170}): Intel Xeon E5-2640 v4 (10 cores, 20 hardware threads),
+    Mellanox ConnectX-4 Lx at 25\,GbE. RDMA runs as RoCE v2 on the experiment LAN; AF\_XDP runs in zero-copy
+    mode. The nodes are left as \code{just prepare} sets them up, the project's baseline: 20 RX queues, MTU 1500,
+    and the processes unpinned.
+  \item \textbf{r320} (Apt, preset \code{groupl-r320}): Intel Xeon E5-2450 (8 cores, 16 hardware threads),
+    Mellanox ConnectX-3 (\code{mlx4\_0}) with an InfiniBand port and an Ethernet port. The LAN, RoCE and AF\_XDP
+    run on the Ethernet port, with AF\_XDP in copy mode. AF\_XDP needs a single RX queue there, so the nodes are
+    tuned (\code{just tune}): one queue, every NIC interrupt on CPU 0, interrupt coalescing off, MTU 3000 and the
+    performance governor. Every process is then pinned to core 1, as Electrode pins its replica (Pinning on the
+    r320, below). RDMA additionally runs on native InfiniBand through the IPoIB plane (\code{just rdma}).
 \end{itemize}
-The nodes run Ubuntu 24.04 (a newer kernel on the xl170, installed by \code{just prepare}) and the
-\code{release} build of the tree (\code{-O3}, \code{g++-13}).
+The nodes run Ubuntu 24.04 with kernel 7.0, installed by \code{just prepare}, and the \code{release} build of the
+tree (\code{-O3}, \code{g++-13}).
+
+\paragraph{Pinning on the r320.}
+\label{sec:pinning}
+The tuning puts every interrupt of the r320's NIC on CPU 0, and an unpinned process runs wherever the scheduler
+puts it. That made the r320's UDP and AF\_XDP points bimodal. A second run of the 30 UDP and AF\_XDP points with
+one member moved 11 of them by more than 25\,\%, between two states rather than around a mean: one client at
+$N=16$ on one UDP member ran at either 70 or 20\,kops/s (\code{results/adp/groupl-r320-unpinned-repeat/}). A probe
+then pinned the member of that point to one core with \code{taskset} right after its start. On CPU 0 the point ran
+at 19.5 and 19.7\,kops/s with a median of 820 and 810\,µs. On CPU 8, the other hardware thread of CPU 0's core, it
+ran at 56.0\,kops/s and 282\,µs, and on CPU 13 at 71.0\,kops/s and 190\,µs
+(\code{results/adp/groupl-r320-pin-probe/}). A member forced onto CPU 0 reproduces the slow state, so we infer
+that the slow runs had their member on the core that takes the interrupts of every packet; the five unpinned runs
+whose cores we traced never landed there, and all were fast. With every process pinned to core 1 (\code{campaign.py -{}-pin-core 1}, the play's
+\code{pin\_core}, recorded in each result file), two runs of the point gave 69.7 and 68.8\,kops/s at 195 and
+197\,µs. The pin was checked on that point only. The whole r320 campaign was then rerun pinned, and the unpinned
+coarse pass is kept in \code{results/adp/groupl-r320-unpinned/}. In the pinned grid, 3 of the 120 load points still
+differ by more than 25\,\% between the three workloads, which behave alike. RDMA spins on its completion queue. Unpinned, its three workloads, which
+behave alike, differed by at most $1.33\times$ at a point, against up to $3.5\times$ for UDP. It is pinned too, so
+that the r320's four series share one method. The xl170 is not tuned. Its NIC spreads its
+completion interrupts one per core over its 20 queues, and five unpinned runs of the same point gave 55 to
+66\,kops/s, with no slow state at that point (\code{results/adp/groupl-xl170-probe/}). Over its whole grid, 9 of the
+xl170's 90 load points differ by more than 25\,\% between workloads (\cref{sec:future}).
 
 \paragraph{Topology and workload.}
 Of the seven nodes, the first $n\in\{1,3,5\}$ (by address) run one \emph{member} process each and hold the
@@ -751,7 +782,15 @@ Each curve is one (testbed, backend, $n$, workload). Its points, in order of off
 with $N=1,2,4,8,16$ operations in flight, then $2,3,\dots$ client nodes at $N=16$ (up to 6, 4 or 2 for
 $n=1,3,5$), then all of them at $N=32$ and $64$. Clients are added at $N=16$, near the point where one client
 stopped scaling in the local runs, rather than at 64, where each lane's latency is already inflated by the client's
-own queue. The campaign's \code{-{}-depth} moves that rung to the knee that the coarse pass shows on the cluster. The
+own queue. The campaign's \code{-{}-depth} moves that rung to the knee that the coarse pass shows on the cluster.
+It moved to $N=4$ on the r320 and stayed at $N=16$ on the xl170 for UDP and AF\_XDP. On the r320, with three and five members,
+one client stops gaining after $N=4$, and the most client nodes at $N=4$ match or beat the same nodes at $N=16$ on
+every curve. Averaged over the three workloads, they reach 66 against 59\,kops/s for UDP at $n=3$, and 113 against
+83 for AF\_XDP and 472 against 422 for RoCE at $n=1$. On the xl170 the most client nodes at $N=16$ beat the same
+nodes at $N=4$ for AF\_XDP, by up to $2.5\times$ (411 against 166\,kops/s at $n=1$), and for UDP at $n=3$ and 5, by
+1.6 to $1.8\times$. RDMA is 4 to 5\,\% faster at $N=4$ there (692 against 663\,kops/s at $n=1$), so the xl170's RDMA
+peaks in the tables are 4 to 5\,\% below its best (\code{results/adp/groupl-xl170-depth4/}). The r320's ladder is therefore one
+client node at $N=1,2,4$, then $2,3,\dots$ client nodes at $N=4$, then all of them at $N=8,16,32$ and $64$. The
 point at $N=1$ is the unloaded latency; the highest throughput along the ladder is the peak.
 
 \paragraph{Metrics.}
@@ -761,23 +800,29 @@ window over the window's length. The median and 99th percentile are computed ove
 \code{ops} measured operations. The counters (aborts, refreshes and CAS rounds per operation) and the throughput
 cover every operation completed in the window, measured or not (\code{window\_ops}). A point counts only when the
 table's column \code{loaded} says that every client was loading before any client's window opened. The latency
-dumps are not in the repository, because they are large. Without them, \code{campaign.py table} falls back to the
-records' own percentiles (column \code{source} is \code{lines}, an upper bound for several clients) and says so.
-The committed CSV was computed with the dumps.
+dumps are not in the repository, because they are large. Without them, or when a point has fewer dumps than
+clients, \code{campaign.py table} falls back to the records' own percentiles (column \code{source} is \code{lines}, an upper bound for several clients) and says so.
+The committed CSV was computed with the dumps. Two r320 points had lost a client's dump on its way back, and were
+run again.
 
 \paragraph{How to run it.}
-After the bootstrap of \code{DS\_PROJECT.md} (steps 1--6), each testbed takes one command; the figures follow.
-None of these commands has run on the clusters for this version.
+After the bootstrap of \code{DS\_PROJECT.md} (steps 1--6), the commands below reproduce this version's campaign
+and its figures. On the r320 the coarse pass at $N=16$ comes first. Its
+one-client points at $N=16$, which the r320's ladder does not have, were then moved to
+\code{results/adp/groupl-r320-offladder/}.
 \begin{lstlisting}[language=bash]
-just iterate groupl-xl170
-python3 analysis/adp/campaign.py run groupl-xl170 --coarse     # five points per curve first
-python3 analysis/adp/campaign.py run groupl-xl170              # 270 runs, resumable
+just bootstrap groupl-xl170
+python3 analysis/adp/campaign.py run groupl-xl170 --coarse         # the knee
+python3 analysis/adp/campaign.py run groupl-xl170                  # 270 runs
 just tune groupl-r320 && just rdma groupl-r320
-python3 analysis/adp/campaign.py run groupl-r320 --ipoib       # 360 runs
-python3 analysis/adp/campaign.py table results/adp/groupl-xl170 results/adp/groupl-r320 \
-        --csv results/adp/adp.csv
-python3 report/make_tables.py results/adp/adp.csv              # tables and figures of this report
+python3 analysis/adp/campaign.py run groupl-r320 --ipoib --pin-core 1 --coarse
+python3 analysis/adp/campaign.py run groupl-r320 --ipoib --pin-core 1 --depth 4
+python3 analysis/adp/campaign.py table results/adp/groupl-xl170 \
+        results/adp/groupl-r320 --csv results/adp/adp.csv
+python3 report/make_tables.py results/adp/adp.csv                  # the report
 \end{lstlisting}
+Every run is resumable, and on the r320 it goes through a wrapper that re-tunes the cluster after a node resets
+(\cref{sec:challenges}).
 
 %=====================================================================================================================
 \input{results_section.tex}
@@ -836,6 +881,20 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
   VM's kernel (6.8) it does not cross network namespaces, and processes in one namespace cannot find each other on
   separate interfaces. \emph{Solution:} a cluster of four VMs cloned from the build VM, one Soft-RoCE device each,
   on a shared virtual network. The same cluster ran the Ansible play and the campaign end to end.
+\item \textbf{Two states on the r320.} Unpinned, the r320's UDP and AF\_XDP points ran fast or up to about
+  $3.5\times$ slower from one run to the next. A member forced onto CPU 0, which takes every interrupt of the
+  tuned NIC, reproduced the slow state. \emph{Solution:} every process pinned to core 1, the layout of Electrode's
+  replica, and the r320's campaign rerun (\cref{sec:setup}, Pinning on the r320).
+\item \textbf{A node that resets.} One r320 node reset itself three times in about four hours, with no kernel
+  message and no crash dump, and was back after about three minutes. Neither the tuning nor the IPoIB address
+  survives a reboot, so the points after a reset would run on an untuned node without an error, or fail the IPoIB
+  check. \emph{Solution:}
+  \code{analysis/adp/guard.py} reruns the campaign until every point is done. Before each attempt it re-tunes the
+  cluster, and it sets aside every result written after a node's boot, so that point runs again. No result was
+  set aside in the final campaign.
+\item \textbf{A laptop as the controller.} The plays run from a laptop. When it changed networks, a play waited on
+  its dead SSH connections for an hour and a half. \emph{Solution:} the guard gives the connections keepalives, so
+  such a point fails within a minute and the next attempt runs it again.
 \item \textbf{Development on macOS.} The library needs Linux. \emph{Solution:} an Ubuntu 24.04 ARM64 VM
   (Lima). Everything was built and tested there; \code{gcc-multilib} does not exist on ARM64 and is only
   needed for kernel-side routines, which we do not use.
@@ -845,10 +904,22 @@ python3 report/make_tables.py results/adp/adp.csv              # tables and figu
 \section{Limitations and future work}
 \label{sec:future}
 \begin{itemize}[nosep]
-  \item \textbf{No cluster data.} The CloudLab campaign has not been run, so every claim about the backends and
-    the testbeds is a prediction (\cref{sec:model,sec:backends-why}). The play and the campaign have run against a
-    local cluster of four VMs, never against CloudLab, and the 3\,s warm-up floor assumes that the play starts every client within 3\,s. The column
-    \code{loaded} checks that on every point.
+  \item \textbf{One run per point.} Every CloudLab point ran once. The three workloads, which behave alike, agree
+    within 16\,\% at every peak, and five unpinned runs of one xl170 point gave 55 to 66\,kops/s. Single points of a
+    curve stray by more: the xl170's UDP reads at $n=1$ drop from 81 to 46\,kops/s between $6\times16$ and
+    $6\times32$, then recover to 66 at $6\times64$. Over all load points, 9 of the xl170's 90 differ by more than
+    25\,\% between workloads, all of them UDP or AF\_XDP, against 3 of the pinned r320's 120; the xl170 runs
+    unpinned. Repeated runs would give each point an error bar. Every point of both campaigns passed the check of
+    column \code{loaded}, so the 3\,s warm-up floor held.
+  \item \textbf{Seven nodes.} The reservation's seven nodes leave 6, 4 and 2 client nodes at $n=1$, 3 and 5. Most
+    peaks at $n=1$ and 3 need every client node, so a larger cluster could push them further. UDP at $n=1$ levels off
+    from two client nodes on, on both testbeds, and AF\_XDP at $n=1$ on the r320 from three.
+  \item \textbf{Open questions on the r320.} One client at $N=16$ takes about 1\,ms per operation over UDP at
+    $n=3$, nearly every operation alike (a median of 1.05\,ms, a 99th percentile under 1.2\,ms), and a median of 0.9
+    to 1.7\,ms at $n=5$ (\code{results/adp/groupl-r320-offladder/}). On the
+    xl170 the same point takes 460 to 484\,µs at $n=3$. The benchmark loop waits at most 1\,ms per step, and the r320's
+    NIC has a single queue, but we did not test whether they explain it. The step of RoCE and AF\_XDP at one replica
+    (\cref{sec:r320}) is not explained either.
   \item \textbf{Failures.} The assignment measures failure-free runs. One failure run (\cref{sec:without}) killed
     one member of three in the middle of a window and two of three in another. We did not measure recovery, a
     member that comes back, or a failure on a cluster.
@@ -889,8 +960,10 @@ tag rule, and showed why the obvious compression is wrong) and the leader oracle
 implementation is verified by adversarial randomized schedules against a linearizability checker, confirmed
 by mutation testing. The benchmark framework is built to run the assignment's whole grid on the three backends and
 two testbeds with one command each, and turns the result files into the figures of this report. It ran end to end on
-a local cluster of four VMs over all three backends, for 48 points of a reduced grid. What remains is the campaign on CloudLab itself: until it runs on the clusters, the backend comparison of \cref{sec:backends-why} is a set of
-predictions, not results. The bonus, Disk Paxos on the same API, shows from the other side what the active disk
+a local cluster of four VMs over all three backends, then over the whole grid on both CloudLab testbeds. There RDMA
+completes an operation in 11 to 18\,µs and serves up to 695\,kops/s. AF\_XDP needs load to beat UDP, then reaches six
+times its peak in zero-copy mode, and every added replica costs throughput, as the cost model predicts. Measuring it
+took one fix to the harness: on a tuned node the processes must be pinned off the core that takes the interrupts. The bonus, Disk Paxos on the same API, shows from the other side what the active disk
 buys: with plain read and write, every client needs a block on every disk, and every phase reads them all.
 
 \begin{thebibliography}{10}

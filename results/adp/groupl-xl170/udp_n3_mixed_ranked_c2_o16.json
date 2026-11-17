@@ -1,0 +1,149 @@
+{
+  "schema": 1,
+  "run": {
+    "started": "2026-11-17T21:14:47Z",
+    "finished": "2026-11-17T21:15:04Z",
+    "tier": "groupl-xl170",
+    "play": "adp_ycsb.yaml",
+    "variables": {
+      "binary": "adp_ycsb",
+      "backend": "udp",
+      "get_pct": "50",
+      "registers": "1024",
+      "dist": "uniform",
+      "reads": "ranked",
+      "outstanding": "16",
+      "ops": "50000",
+      "warmup": "5000",
+      "payload": "16",
+      "servers": "3",
+      "clients": "2",
+      "client_procs": "1",
+      "port_base": "13400",
+      "use_ipoib": "false",
+      "node_count": "7",
+      "pin_core": "",
+      "base_dir": "/local/commpass",
+      "build_preset": "release"
+    },
+    "commit": "5c745bd",
+    "dirty": true
+  },
+  "nodes": [],
+  "records": [
+    {
+      "host": "node4",
+      "prefix": "ADP-RESULT",
+      "fields": {
+        "role": "c",
+        "node": "c01",
+        "backend": "udp",
+        "member_role": "client",
+        "port": "13400",
+        "replicas": "3",
+        "workload": "50",
+        "registers": "1024",
+        "dist": "uniform",
+        "reads": "ranked",
+        "outstanding": "16",
+        "payload": "16",
+        "ops": "50000",
+        "warmup": "5000",
+        "gets": "24873",
+        "updates": "25127",
+        "fast_reads": "0",
+        "aborts": "542",
+        "aborts_per_op": "0.011",
+        "refreshes_per_op": "0.377",
+        "rounds_per_op": "2.602",
+        "load_start_ms": "1794950092739",
+        "window_start_ms": "1794950095739",
+        "window_end_ms": "1794950098392",
+        "window_ops": "50018",
+        "window_ms": "2653.246",
+        "thr_ops_s": "18852",
+        "p50_us": "746.63",
+        "p99_us": "2075.84",
+        "p999_us": "3001.26",
+        "get_p50_us": "747.73",
+        "get_p99_us": "2096.66",
+        "get_p999_us": "2994.32",
+        "upd_p50_us": "745.76",
+        "upd_p99_us": "2062.41",
+        "upd_p999_us": "3027.61",
+        "max_us": "6699.94"
+      }
+    },
+    {
+      "host": "node5",
+      "prefix": "ADP-RESULT",
+      "fields": {
+        "role": "c",
+        "node": "c02",
+        "backend": "udp",
+        "member_role": "client",
+        "port": "13400",
+        "replicas": "3",
+        "workload": "50",
+        "registers": "1024",
+        "dist": "uniform",
+        "reads": "ranked",
+        "outstanding": "16",
+        "payload": "16",
+        "ops": "50000",
+        "warmup": "5000",
+        "gets": "25057",
+        "updates": "24943",
+        "fast_reads": "0",
+        "aborts": "295",
+        "aborts_per_op": "0.006",
+        "refreshes_per_op": "0.224",
+        "rounds_per_op": "2.561",
+        "load_start_ms": "1794950092740",
+        "window_start_ms": "1794950095740",
+        "window_end_ms": "1794950098209",
+        "window_ops": "50016",
+        "window_ms": "2469.537",
+        "thr_ops_s": "20253",
+        "p50_us": "720.59",
+        "p99_us": "2001.35",
+        "p999_us": "2764.20",
+        "get_p50_us": "720.99",
+        "get_p99_us": "2006.15",
+        "get_p999_us": "2767.16",
+        "upd_p50_us": "720.08",
+        "upd_p99_us": "1999.73",
+        "upd_p999_us": "2751.47",
+        "max_us": "5529.51"
+      }
+    }
+  ],
+  "raw": {
+    "node1": {
+      "stdout": "",
+      "stderr": "",
+      "rc": null
+    },
+    "node2": {
+      "stdout": "",
+      "stderr": "",
+      "rc": null
+    },
+    "node3": {
+      "stdout": "",
+      "stderr": "",
+      "rc": null
+    },
+    "node4": {
+      "stdout": "ADP-RESULT role=c node=c01 backend=udp member_role=client port=13400 replicas=3 workload=50 registers=1024 dist=uniform reads=ranked outstanding=16 payload=16 ops=50000 warmup=5000 gets=24873 updates=25127 fast_reads=0 aborts=542 aborts_per_op=0.011 refreshes_per_op=0.377 rounds_per_op=2.602 load_start_ms=1794950092739 window_start_ms=1794950095739 window_end_ms=1794950098392 window_ops=50018 window_ms=2653.246 thr_ops_s=18852 p50_us=746.63 p99_us=2075.84 p999_us=3001.26 get_p50_us=747.73 get_p99_us=2096.66 get_p999_us=2994.32 upd_p50_us=745.76 upd_p99_us=2062.41 upd_p999_us=3027.61 max_us=6699.94",
+      "stderr": "",
+      "rc": null
+    },
+    "node5": {
+      "stdout": "ADP-RESULT role=c node=c02 backend=udp member_role=client port=13400 replicas=3 workload=50 registers=1024 dist=uniform reads=ranked outstanding=16 payload=16 ops=50000 warmup=5000 gets=25057 updates=24943 fast_reads=0 aborts=295 aborts_per_op=0.006 refreshes_per_op=0.224 rounds_per_op=2.561 load_start_ms=1794950092740 window_start_ms=1794950095740 window_end_ms=1794950098209 window_ops=50016 window_ms=2469.537 thr_ops_s=20253 p50_us=720.59 p99_us=2001.35 p999_us=2764.20 get_p50_us=720.99 get_p99_us=2006.15 get_p999_us=2767.16 upd_p50_us=720.08 upd_p99_us=1999.73 upd_p999_us=2751.47 max_us=5529.51",
+      "stderr": "",
+      "rc": null
+    }
+  },
+  "probes": {}
+}

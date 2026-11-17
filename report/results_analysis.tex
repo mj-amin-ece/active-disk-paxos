@@ -26,7 +26,7 @@ slot. Three consequences follow.
     round) should halve the read latency and shift the read-only curve to roughly twice the throughput.
 \end{description}
 
-\subsection{Why the backends should differ (predictions, not measured)}
+\subsection{Why the backends should differ (the predictions)}
 \label{sec:backends-why}
 The protocol is identical on the three backends, which differ only in what one round trip costs.
 \begin{itemize}[nosep]
@@ -50,6 +50,28 @@ The protocol is identical on the three backends, which differ only in what one r
     the speed of either port, so the run decides which is faster.
   \item The xl170, with newer CPUs and NICs, should beat the r320 on every backend.
 \end{itemize}
+
+\IfFileExists{generated/groupl-r320-peak.tex}{\IfFileExists{generated/groupl-xl170-peak.tex}{%
+\subsection{The two testbeds against the predictions}
+\label{sec:predictions-checked}
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Unloaded order.} Predicted RDMA $<$ AF\_XDP $<$ UDP. RDMA is the fastest on both testbeds, by a
+    factor of three to ten, but AF\_XDP is the slowest. We attribute that to its idle policy, which blocks at once,
+    so that at one operation in flight every message pays a wake-up; we did not isolate it. Under load AF\_XDP
+    overtakes UDP on both testbeds.
+  \item \textbf{Peak bounded by the per-message cost.} The order agrees: RDMA has the highest peak on every curve
+    of both testbeds, and UDP, which pays the kernel twice per message, the lowest. The runs do not show which
+    process, a member or a client, is the bottleneck.
+  \item \textbf{Adding replicas adds fault tolerance, not throughput.} Consistent with the runs: the peak falls
+    with every step of $n$ on every backend of both testbeds, and the three workloads give the same curves. But
+    the peaks have fewer client nodes at each step (6, 4, 2). With one client node at $N=16$ on the xl170, RDMA
+    still halves with each step (432 to 438, 214 to 216, 143 to 147\,kops/s), while AF\_XDP falls far less (143
+    to 165, 138 to 144, 106 to 118).
+  \item \textbf{The xl170 beats the r320.} True for every peak but one, UDP at $n=3$: there the tuned and pinned
+    r320 reaches 69\,kops/s and the untuned, unpinned xl170 60. The widest gap is AF\_XDP's, zero-copy against copy
+    mode: 500 against 115\,kops/s at $n=1$. Unloaded, InfiniBand on the r320 (11 to 13\,µs) is as fast as RoCE on
+    the xl170 (12 to 13\,µs).
+\end{itemize}}{}}{}
 
 \subsection{Contention}
 \label{sec:contention-analysis}

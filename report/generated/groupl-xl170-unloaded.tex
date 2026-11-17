@@ -1,0 +1,17 @@
+\begin{tabular}{@{}llrrrrrrr@{}}
+\toprule
+ & & & \multicolumn{2}{c}{read} & \multicolumn{2}{c}{write} & \multicolumn{2}{c}{mixed} \\
+\cmidrule(lr){4-5}\cmidrule(lr){6-7}\cmidrule(lr){8-9}
+Backend & Reads & $n$ & p50 & p99 & p50 & p99 & p50 & p99 \\
+\midrule
+UDP & ranked & 1 & 47.9 & 74.5 & 48.7 & 73.8 & 47.7 & 75.3 \\
+UDP & ranked & 3 & 72.7 & 105.5 & 58.9 & 105.0 & 58.6 & 129.6 \\
+UDP & ranked & 5 & 68.1 & 112.9 & 68.1 & 122.1 & 68.0 & 111.4 \\
+AF\_XDP & ranked & 1 & 76.9 & 96.6 & 71.1 & 105.7 & 94.5 & 117.6 \\
+AF\_XDP & ranked & 3 & 79.8 & 107.8 & 79.9 & 115.2 & 75.7 & 108.6 \\
+AF\_XDP & ranked & 5 & 76.7 & 125.0 & 79.3 & 133.6 & 81.4 & 123.5 \\
+RDMA (RoCE) & ranked & 1 & 13.3 & 14.8 & 13.3 & 14.4 & 13.3 & 14.3 \\
+RDMA (RoCE) & ranked & 3 & 12.1 & 14.1 & 12.1 & 14.1 & 12.1 & 14.1 \\
+RDMA (RoCE) & ranked & 5 & 13.2 & 14.9 & 13.1 & 14.7 & 13.1 & 14.8 \\
+\bottomrule
+\end{tabular}

@@ -1,0 +1,41 @@
+\begin{tabular}{@{}llrlrrrr@{}}
+\toprule
+Backend & Reads & $n$ & Workload & Peak (kops/s) & At load & p50 (µs) & p99 (µs) \\
+\midrule
+UDP & ranked & 1 & read & 80.8 & 6$\times$16 & 1092.4 & 2443.6 \\
+UDP & ranked & 1 & write & 82.1 & 3$\times$16 & 552.4 & 1206.7 \\
+UDP & ranked & 1 & mixed & 75.2 & 5$\times$16 & 989.5 & 2132.9 \\
+\addlinespace[2pt]
+UDP & ranked & 3 & read & 57.5 & 4$\times$16 & 991.0 & 2393.3 \\
+UDP & ranked & 3 & write & 57.3 & 4$\times$64 & 4019.9 & 13949.4 \\
+UDP & ranked & 3 & mixed & 60.2 & 4$\times$32 & 2077.6 & 6173.5 \\
+\addlinespace[2pt]
+UDP & ranked & 5 & read & 28.6 & 2$\times$16 & 1056.3 & 2214.4 \\
+UDP & ranked & 5 & write & 29.8 & 2$\times$16 & 1030.3 & 1959.9 \\
+UDP & ranked & 5 & mixed & 30.7 & 2$\times$16 & 1029.4 & 1851.8 \\
+\addlinespace[2pt]
+AF\_XDP & ranked & 1 & read & 500.4 & 6$\times$32 & 360.2 & 790.6 \\
+AF\_XDP & ranked & 1 & write & 484.4 & 6$\times$16 & 176.6 & 464.4 \\
+AF\_XDP & ranked & 1 & mixed & 491.6 & 6$\times$32 & 333.2 & 1223.1 \\
+\addlinespace[2pt]
+AF\_XDP & ranked & 3 & read & 208.3 & 4$\times$16 & 302.8 & 760.3 \\
+AF\_XDP & ranked & 3 & write & 217.8 & 4$\times$16 & 297.9 & 717.5 \\
+AF\_XDP & ranked & 3 & mixed & 223.3 & 4$\times$32 & 581.5 & 1781.8 \\
+\addlinespace[2pt]
+AF\_XDP & ranked & 5 & read & 106.0 & 1$\times$16 & 144.6 & 204.5 \\
+AF\_XDP & ranked & 5 & write & 110.1 & 2$\times$16 & 266.9 & 544.5 \\
+AF\_XDP & ranked & 5 & mixed & 117.5 & 1$\times$16 & 129.3 & 200.8 \\
+\addlinespace[2pt]
+RDMA (RoCE) & ranked & 1 & read & 662.6 & 6$\times$16 & 143.8 & 255.5 \\
+RDMA (RoCE) & ranked & 1 & write & 661.8 & 6$\times$16 & 130.1 & 237.3 \\
+RDMA (RoCE) & ranked & 1 & mixed & 665.9 & 6$\times$16 & 129.6 & 236.8 \\
+\addlinespace[2pt]
+RDMA (RoCE) & ranked & 3 & read & 298.7 & 4$\times$16 & 207.2 & 408.6 \\
+RDMA (RoCE) & ranked & 3 & write & 303.4 & 4$\times$16 & 204.5 & 390.4 \\
+RDMA (RoCE) & ranked & 3 & mixed & 305.7 & 4$\times$16 & 203.2 & 384.2 \\
+\addlinespace[2pt]
+RDMA (RoCE) & ranked & 5 & read & 152.7 & 1$\times$4 & 25.3 & 30.3 \\
+RDMA (RoCE) & ranked & 5 & write & 152.2 & 1$\times$4 & 25.3 & 30.2 \\
+RDMA (RoCE) & ranked & 5 & mixed & 152.4 & 1$\times$4 & 25.2 & 30.2 \\
+\bottomrule
+\end{tabular}

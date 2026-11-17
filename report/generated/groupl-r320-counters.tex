@@ -1,0 +1,42 @@
+\begin{tabular}{@{}llrlrrrr@{}}
+\toprule
+Backend & Reads & $n$ & Workload & Load & Rounds/op & Refreshes/op & Aborts/op \\
+\midrule
+UDP & ranked & 1 & read & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+UDP & ranked & 1 & write & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+UDP & ranked & 1 & mixed & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+UDP & ranked & 3 & read & 4$\times$64 & 2.96 & 0.59 & 0.08 \\
+UDP & ranked & 3 & write & 4$\times$64 & 2.96 & 0.59 & 0.08 \\
+UDP & ranked & 3 & mixed & 4$\times$64 & 2.96 & 0.59 & 0.08 \\
+UDP & ranked & 5 & read & 2$\times$64 & 2.65 & 0.30 & 0.03 \\
+UDP & ranked & 5 & write & 2$\times$64 & 2.66 & 0.30 & 0.03 \\
+UDP & ranked & 5 & mixed & 2$\times$64 & 2.65 & 0.30 & 0.03 \\
+AF\_XDP & ranked & 1 & read & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+AF\_XDP & ranked & 1 & write & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+AF\_XDP & ranked & 1 & mixed & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+AF\_XDP & ranked & 3 & read & 4$\times$64 & 3.76 & 0.58 & 0.20 \\
+AF\_XDP & ranked & 3 & write & 4$\times$64 & 3.50 & 0.57 & 0.18 \\
+AF\_XDP & ranked & 3 & mixed & 4$\times$64 & 3.77 & 0.57 & 0.21 \\
+AF\_XDP & ranked & 5 & read & 2$\times$64 & 2.84 & 0.30 & 0.04 \\
+AF\_XDP & ranked & 5 & write & 2$\times$64 & 2.83 & 0.29 & 0.04 \\
+AF\_XDP & ranked & 5 & mixed & 2$\times$64 & 2.82 & 0.29 & 0.03 \\
+RDMA (RoCE) & ranked & 1 & read & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+RDMA (RoCE) & ranked & 1 & write & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+RDMA (RoCE) & ranked & 1 & mixed & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+RDMA (RoCE) & ranked & 3 & read & 4$\times$64 & 3.01 & 0.59 & 0.09 \\
+RDMA (RoCE) & ranked & 3 & write & 4$\times$64 & 3.01 & 0.59 & 0.09 \\
+RDMA (RoCE) & ranked & 3 & mixed & 4$\times$64 & 3.01 & 0.58 & 0.09 \\
+RDMA (RoCE) & ranked & 5 & read & 2$\times$64 & 3.00 & 0.29 & 0.05 \\
+RDMA (RoCE) & ranked & 5 & write & 2$\times$64 & 3.00 & 0.29 & 0.05 \\
+RDMA (RoCE) & ranked & 5 & mixed & 2$\times$64 & 2.99 & 0.29 & 0.05 \\
+RDMA (IB) & ranked & 1 & read & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+RDMA (IB) & ranked & 1 & write & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+RDMA (IB) & ranked & 1 & mixed & 6$\times$64 & 3.19 & 0.68 & 0.14 \\
+RDMA (IB) & ranked & 3 & read & 4$\times$64 & 3.29 & 0.58 & 0.13 \\
+RDMA (IB) & ranked & 3 & write & 4$\times$64 & 3.28 & 0.58 & 0.12 \\
+RDMA (IB) & ranked & 3 & mixed & 4$\times$64 & 3.28 & 0.58 & 0.12 \\
+RDMA (IB) & ranked & 5 & read & 2$\times$64 & 3.23 & 0.29 & 0.06 \\
+RDMA (IB) & ranked & 5 & write & 2$\times$64 & 3.23 & 0.29 & 0.06 \\
+RDMA (IB) & ranked & 5 & mixed & 2$\times$64 & 3.24 & 0.29 & 0.06 \\
+\bottomrule
+\end{tabular}
