@@ -53,6 +53,13 @@
 # - run_timeout: seconds a client process may run before the reap.
 # - results_file: controller path of the run's result file; empty = none.
 # - node_count: 0 = every inventory host, n > 0 = the first n hosts.
+# - pin_core: pin every process of the run to this core with taskset; empty =
+#   unpinned, the default. On a tuned tier (`just tune`) every NIC interrupt
+#   is on CPU 0. The scheduler may place an unpinned UDP or AF_XDP process on
+#   that core, and the point then falls into a slow state. On the r320 a
+#   member on CPU 0 serves one client at 16 in flight at 20 against 70 kops/s.
+#   Core 1 is Electrode's replica layout (`taskset -c 1`), as in vr.yaml. The
+#   value is recorded in the result file.
 
 - hosts: all
   become: true
@@ -82,6 +89,8 @@
     use_ipoib: false
     results_file: ""
     run_timeout: 320
+    pin_core: ""
+    run_pin_core: "{{ pin_core }}"
     ipoib_iface: "ibp8s0"
     # The IPoIB subnet is this experiment's own: abd_ycsb.yaml, rdma.yaml and
     # dsm.yaml hold the same expression.
@@ -131,6 +140,7 @@
       port_base: "{{ port_base }}"
       use_ipoib: "{{ use_ipoib }}"
       node_count: "{{ node_count }}"
+      pin_core: "{{ pin_core }}"
   tasks:
     - name: Assert the run's cluster can seat the split
       run_once: true

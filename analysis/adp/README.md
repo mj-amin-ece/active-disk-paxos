@@ -9,6 +9,7 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 | File | What it does |
 |---|---|
 | `campaign.py` | the grid of the project, its runs on a preset, the CSV of the result files and the figures |
+| `guard.py` | a campaign run on a preset that survives node resets and network changes: it re-tunes and resumes |
 | `local.py` | the same grid on one Linux host, over UDP on the loopback or, with `--netns`, between network namespaces. It checks the pipeline; it does not measure a datacenter |
 | `compare_abd.sh` | on the loopback, the unloaded comparison with the CAS-ABD of the repository (`abd_ycsb`) |
 | `contention.sh` | on the loopback, two clients on only 8 registers, with the ranked read and the fast read |
@@ -54,11 +55,32 @@ IPoIB plane (`just rdma groupl-r320`):
 ```sh
 just tune groupl-r320
 just rdma groupl-r320
-python3 analysis/adp/campaign.py run groupl-r320 --ipoib
+python3 analysis/adp/campaign.py run groupl-r320 --ipoib --pin-core 1
 ```
+
+The tuning puts every NIC interrupt on CPU 0. An unpinned process that the scheduler places there runs a UDP or
+AF_XDP point in a slow state. On the r320, a member on CPU 0 serves one client at 16 in flight at 20 kops/s and
+800 µs, against 70 kops/s and 195 µs elsewhere. An unpinned grid is therefore bimodal: 11 of 30 repeated points
+moved by more than 25 %. `--pin-core 1` pins every process to core 1, as Electrode pins its replica. RDMA spins:
+unpinned, its three workloads differed by at most 1.33× at a point, against up to 3.5× for UDP. The pin is recorded in each result file, and a run refuses a directory whose results were taken
+under another pin.
 
 A point whose result file exists is skipped, so an interrupted campaign is resumed by running the same command. A
 subset runs with `--backends`, `--servers`, `--workloads` and `--reads` (`--reads ranked fast` adds the fast read).
+
+A long run goes through `guard.py`, which takes the campaign's arguments after `--`:
+
+```sh
+python3 analysis/adp/guard.py groupl-r320 --tune -- --ipoib --pin-core 1 --depth 4
+python3 analysis/adp/guard.py groupl-xl170 -- --coarse
+```
+
+The guard repeats the campaign until every point is done. Before each attempt it waits for every node, applies
+`just tune` (with `--tune`) and `just rdma` (with `--ipoib`), since neither survives a reboot. A node of the r320
+reset itself several times during this campaign. After an attempt during which a node booted, the guard moves the
+results written since that boot to `.matrix/adp-guard/set-aside/`, and the next attempt runs those points again.
+It also gives the plays' SSH connections keepalives. Without them, a play over a network that went away (a laptop
+that changed networks) waits for hours instead of failing its point.
 
 ## The table and the figures
 
@@ -67,8 +89,9 @@ python3 analysis/adp/campaign.py table results/adp/groupl-xl170 results/adp/grou
 uv run --with matplotlib python3 analysis/adp/campaign.py plot results/adp/adp.csv results/adp/figures
 ```
 
-The per-point directories (the latency dumps and the logs) are not in git. Without them, `table` takes the records'
-own percentiles, the worst client's for several clients, sets `source` to `lines` and says so on stderr.
+The per-point directories (the latency dumps and the logs) are not in git. Without them, or when a point has fewer
+dumps than clients, `table` takes the records' own percentiles. For several clients those are the worst client's.
+It then sets `source` to `lines` and says so on stderr.
 
 The throughput of a point is the sum of its clients' throughputs. Its median and 99th percentile are over every
 operation of every client's latency dump. The column `loaded` is `yes` when every client was loading before any

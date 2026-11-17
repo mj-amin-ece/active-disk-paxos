@@ -19,6 +19,9 @@ Subcommands:
   there already is skipped, so an interrupted campaign resumes. The coarse points of every curve run first: N 1, 4
   and the depth on one client, and the most client nodes at the depth and at 64. An experiment that expires midway
   then still has every curve. `--coarse` stops after them; `--dry-run` prints the commands instead.
+  `--pin-core C` pins every process to core C (the play's `pin_core`). On a tuned tier the NIC interrupts are on
+  CPU 0, and an unpinned UDP or AF_XDP process that the scheduler puts there makes the point bimodal. The pin is
+  recorded in each result file, and a run refuses a directory whose results were taken under another pin.
 - `table <out>...`: one CSV row per point, from the result files and the dumps. The throughput is the sum of the
   clients' throughputs; the percentiles are over every operation of every client's dump. The column `loaded` says
   whether every client was loading before any client's window opened, from the wall-clock fields of the records. A
@@ -181,6 +184,14 @@ def command_run(args: argparse.Namespace) -> int:
     """Run the grid on a preset, resuming past the points already written."""
     out = Path(args.out or ROOT / "results" / "adp" / args.preset).resolve()
     out.mkdir(parents=True, exist_ok=True)
+    pin = args.pin_core or ""
+    for existing in sorted(out.glob("*.json")):
+        result = json.loads(existing.read_text())
+        if not isinstance(result, dict) or "run" not in result:
+            continue  # not a result file
+        recorded = result["run"].get("variables", {}).get("pin_core", "")
+        if recorded != pin:
+            raise SystemExit(f"{existing} was run with pin_core {recorded!r}, not {pin!r}: use another --out")
     failures = []
     for point in selected(args):
         result = out / f"{point.slug}.json"
@@ -188,6 +199,8 @@ def command_run(args: argparse.Namespace) -> int:
             continue
         # One JSON argument: ansible splits `-e key=value` on spaces, and a checkout's path may hold some.
         variables = point.variables(str(result), str(out / point.slug))
+        if pin:
+            variables["pin_core"] = pin
         command = ["just", "_play", args.preset, "adp_ycsb.yaml", "-e " + shlex.quote(json.dumps(variables))]
         if args.dry_run:
             print(shlex.join(command))
@@ -283,12 +296,18 @@ def row_of(result_path: Path) -> Row | None:
     aborts = sum(float(line["aborts_per_op"]) for line in lines) / len(lines)
     refreshes = sum(float(line.get("refreshes_per_op", "0")) for line in lines) / len(lines)
     rounds = sum(float(line["rounds_per_op"]) for line in lines) / len(lines)
-    samples = read_dumps(result_path.with_suffix(""))
+    directory = result_path.with_suffix("")
+    dumps = len(list(directory.glob("*.csv")))
+    samples = read_dumps(directory) if dumps == len(lines) else {"all": []}
     if samples["all"]:
         source = "dumps"
         quantiles = [percentile(samples[kind], share) for kind in ("all", "g", "u") for share in (0.50, 0.99)]
     else:
-        # No dump fetched: the worst client's percentiles, an upper bound of the merged ones.
+        # No dump, or not one per client: the worst client's percentiles, an upper bound of the merged ones.
+        if dumps:
+            print(
+                f"{result_path.name}: {dumps} dumps for {len(lines)} clients, the records' percentiles", file=sys.stderr
+            )
         source = "lines"
         quantiles = [
             max(float(line[f"{prefix}{name}"]) for line in lines)
@@ -453,7 +472,7 @@ def plot_unloaded(pyplot, rows: list[dict[str, str]], preset: str, target: Path)
     workloads = [name for name in WORKLOADS if any(row["workload"] == name for row in unloaded)]
     if not workloads:
         return
-    figure, axes = pyplot.subplots(1, len(workloads), figsize=(2.15 * len(workloads), 1.9), squeeze=False, sharey=True)
+    figure, axes = pyplot.subplots(1, len(workloads), figsize=(2.15 * len(workloads), 2.2), squeeze=False, sharey=True)
     for index, workload in enumerate(workloads):
         axis = axes[0][index]
         for series, (color, marker, label) in SERIES_STYLE.items():
@@ -479,9 +498,11 @@ def plot_unloaded(pyplot, rows: list[dict[str, str]], preset: str, target: Path)
         for spine in ("top", "right"):
             axis.spines[spine].set_visible(False)
     axes[0][0].set_ylabel("median latency at N = 1 (µs)", fontsize=8)
-    axes[0][0].legend(fontsize=7, frameon=False)
+    # Below the panels, as in the grid: inside one, the legend covers its curves.
+    handles, labels = axes[0][0].get_legend_handles_labels()
+    figure.legend(handles, labels, loc="lower center", ncol=len(labels), fontsize=7, frameon=False)
     figure.suptitle(f"Active Disk Paxos on {preset}: unloaded latency", fontsize=10)
-    figure.tight_layout(rect=(0, 0, 1, 0.93))
+    figure.tight_layout(rect=(0, 0.1, 1, 0.93))
     figure.savefig(target)
     pyplot.close(figure)
 
@@ -544,6 +565,7 @@ def parser() -> argparse.ArgumentParser:
     run.add_argument("--out", help="the directory of the result files (results/adp/<preset>)")
     run.add_argument("--dry-run", action="store_true")
     run.add_argument("--coarse", action="store_true", help="only the coarse pass (see the module's docstring)")
+    run.add_argument("--pin-core", help="pin every process to this core (the play's pin_core; core 1 on a tuned tier)")
     grid_options(run)
     run.set_defaults(handler=command_run)
 

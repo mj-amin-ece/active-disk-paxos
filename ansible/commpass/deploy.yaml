@@ -29,6 +29,7 @@
           - "--exclude=ansible/"
           - "--exclude=cloudlab/.venv/"
           - "--exclude=cloudlab/manifests/"
+          - "--exclude=/results/" # the controller's result files: no node reads them
           - "--exclude=build/"
           - "--exclude=external/"
           - "--exclude=.git/"
