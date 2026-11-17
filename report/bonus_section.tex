@@ -47,7 +47,7 @@ the refresh, catch-up and landing prediction of our register. A retry after an a
 backoff.
 
 \subsection{Verification}
-The 10 tests follow the plan of \cref{sec:tests}:
+The 11 tests follow the plan of \cref{sec:tests}:
 \begin{itemize}[nosep]
   \item 3 rule tests;
   \item hand-built schedules: a lone operation takes its four rounds, a higher ballot aborts a lower one, and the own
@@ -59,8 +59,9 @@ The 10 tests follow the plan of \cref{sec:tests}:
   \item the real driver on a single node, alone on its key, and against the block of another client that holds a
     committed write under a higher ballot: the first ballot aborts and backs off, and the retry reads that write.
 \end{itemize}
-The second driver test takes the read round over two batches, one per other client. A read round that fails, because a
-disk stopped answering, happens only on a real cluster, and no test covers it.
+The second driver test takes the read round over two batches, one per other client. A third one holds a batch open on
+another client's block, so the engine refuses the read round: the operation throws and the handle is free again. A
+read round that fails because a disk stopped answering happens only on a real cluster, and no test covers it.
 \code{analysis/dp/mutate.py} injected 8 bugs, one at a time, and every one was caught; the randomized check catches
 each of them (\code{report/generated/local-dp-mutations.txt}):
 \begin{itemize}[nosep]
@@ -77,17 +78,19 @@ each point (\cref{tab:dp-comparison}). With one client, the two cost the same, 2
 Paxos has no other block to read, so its read rounds send nothing. With two clients, the price of the protocol shows: its
 read rounds read the block of the other client, two more round trips per operation. Its ballots also abort 0.31 times
 per operation, where ours abort 0.01 times, and that part belongs to our driver as much as to the protocol. Two clients
-on 64 uniform keys meet on a key about once in 64 operations, too rarely to explain 0.31. A client's rounds per
-operation are about 4 plus twice its aborts, so almost every abort happens in the first phase. The aborts come from staleness. The
+on 64 uniform keys meet on a key about once in 64 operations, too rarely to explain 0.31. An abort costs two rounds in
+the first phase and four in the second. With one operation in flight, a client's rounds per operation are 4 plus twice
+its aborts, within 0.015, so almost every abort happens in the first phase. The aborts come from staleness. The
 ballot counter of a handle is per key, and it grows only with what the handle saw on that key. A finished operation
 leaves its ballot in its block, so the next ballot of the other client on that key, numbered from an older view, often
 runs into it. The split between the clients fits the tie-break on equal counters, which favors the higher writer id:
-client c01 aborts 0.42 times per operation and c02 0.21 times in every run, and c01 completes 41 to 45\,kops/s against
-49 to 53. Our register meets the same staleness, 0.37 and 0.25 times per operation, but its refresh rule
+client c01 aborts 0.42 times per operation and c02 0.21 times (0.415 to 0.425 and 0.208 to 0.211 over the nine runs
+of the three workloads), and c01 completes 41 to 45\,kops/s against 49 to 53. Our register meets the same staleness, 0.37 and 0.25 times per operation, but its refresh rule
 (\cref{sec:refresh}) retries at once instead of aborting. A ballot counter shared by all the keys of a process would
 probably remove most aborts of Disk Paxos; we did not try it. So Disk Paxos needs about 4.6 rounds per operation against 2.5, a median of 15 against 12\,µs, and
 the two clients complete 96 to 98\,kops/s against 175 to 181. With eight operations in flight per client, it needs 5.12 rounds against 2.67,
-aborts 0.45 against 0.05 times per operation, and its 99th percentile is 450 against 180\,µs. These are loopback
+aborts 0.45 against 0.05 times per operation, and its 99th percentile is 450 against 180\,µs. There, the rounds exceed
+4 plus twice the aborts by about 0.2, so a fifth to a third of the aborts come in the second phase. These are loopback
 numbers on one VM, like those of \cref{sec:local}: they compare the protocols' work, not a network.
 
 \begin{table}[h]

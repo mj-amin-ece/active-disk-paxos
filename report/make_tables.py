@@ -29,6 +29,7 @@ import campaign  # noqa: E402
 
 GENERATED = HERE / "generated"
 FIGURES = HERE / "figures"
+DP_RUNS = 3  # the runs of each point of analysis/dp/compare.sh
 SERIES_NAMES = {"udp": "UDP", "afxdp": "AF\\_XDP", "rdma": "RDMA (RoCE)", "rdma_ib": "RDMA (IB)"}
 WORKLOAD_ORDER = ["read", "write", "mixed"]
 
@@ -348,9 +349,9 @@ def write_dp_comparison(source: Path, target: Path) -> None:
     ):
         protocol, clients, outstanding, percent = key
         complete = [records for records in runs[key] if len(records) == int(clients)]
-        if len(complete) != len(runs[key]):
-            # The caption promises the median of every run: a run without all its records is a broken run.
-            raise SystemExit(f"{source}: {key} has {len(runs[key]) - len(complete)} run(s) without a record per client")
+        if len(complete) != len(runs[key]) or len(complete) != DP_RUNS:
+            # The caption promises the median of three runs, each with a record per client.
+            raise SystemExit(f"{source}: {key} has {len(complete)} complete run(s) of {len(runs[key])}, not {DP_RUNS}")
         group = (clients, outstanding, percent)
         if previous is not None and previous != group:
             lines.append("\\addlinespace[2pt]")

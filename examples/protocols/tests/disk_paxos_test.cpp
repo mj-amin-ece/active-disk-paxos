@@ -541,3 +541,26 @@ TEST(DiskPaxosDriver, AnotherClientsHigherBallotAbortsThenItsWriteIsRead) {
   EXPECT_EQ(statistics.aborts, 1U) << "the next ballots start above the ballot the handle saw";
   EXPECT_EQ(handle.block_register(0).read(0).mbal, ballot) << "a client writes its own block only";
 }
+
+// The engine allows one batch per register per node. A batch held open on the block of client 2 makes the read round
+// of the handle refused: the operation throws, and the handle is free again. Once the batch ends, the next operations
+// run as usual.
+TEST(DiskPaxosDriver, ARefusedBatchEndsTheOperationAndFreesTheHandle) {
+  if (test_support::bind_to_device_needs_root()) {
+    GTEST_SKIP() << test_support::BIND_TO_DEVICE_REASON;
+  }
+
+  auto instance = commpass::Commpass::init("lo");
+  disk_paxos::DiskPaxosRegister<std::uint64_t> handle(instance, {"dp/r/0", "dp/r/1", "dp/r/2"}, 1);
+  {
+    const auto held = handle.block_register(2).batch();
+    EXPECT_ANY_THROW((void) handle.read());
+    EXPECT_FALSE(handle.busy());
+  }
+  const auto &statistics = handle.statistics();
+  EXPECT_EQ(statistics.attempts, 1U) << "the abandoned operation's ballot is counted";
+  EXPECT_EQ(statistics.rounds, 1U) << "its write round was sent; its refused read round was not";
+
+  handle.write(5);
+  EXPECT_EQ(handle.read(), 5U);
+}

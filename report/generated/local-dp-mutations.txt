@@ -1,5 +1,5 @@
-10 tests
-own-block-left-out	4	the own block is left out of the blocks seen	TheOwnBlockIsAmongTheBlocksSeen RandomizedSchedulesLinearize SingleNodeReadsBackItsWrites AnotherClientsHigherBallotAbortsThenItsWriteIsRead
+11 tests
+own-block-left-out	5	the own block is left out of the blocks seen	TheOwnBlockIsAmongTheBlocksSeen RandomizedSchedulesLinearize SingleNodeReadsBackItsWrites AnotherClientsHigherBallotAbortsThenItsWriteIsRead ARefusedBatchEndsTheOperationAndFreesTheHandle
 higher-ballot-ignored	3	a block with a higher ballot does not abort	AHigherBallotAbortsALowerOne RandomizedSchedulesLinearize AnotherClientsHigherBallotAbortsThenItsWriteIsRead
 phase-two-never-aborts	2	only phase 1 aborts on a higher ballot	AHigherBallotAbortsALowerOne RandomizedSchedulesLinearize
 read-round-on-a-majority	1	a read round closes on a majority of reads, not on every acknowledged disk	RandomizedSchedulesLinearize

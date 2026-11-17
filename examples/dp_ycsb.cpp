@@ -78,7 +78,7 @@ constexpr int PERCENT = 100;
 /** YCSB's default skew. */
 constexpr double ZIPF_THETA = 0.99;
 
-/** The per-process seed's base ("DPXX"); the peer-list position is added. */
+/** The per-process seed's base ("DPXX"); the writer id is added, the same on every node whatever its peer list. */
 constexpr std::uint64_t SEED_BASE = 0x44505858ULL;
 
 /** The most operations one process keeps in flight: the engine opens at most 64 batches at once. */
@@ -320,11 +320,11 @@ class ClosedLoop {
   using Value = Payload<N>;
   using Registers = std::vector<std::unique_ptr<disk_paxos::DiskPaxosRegister<Value>>>;
 
-  /** A loop over `regs` with the mix of `config`, its streams seeded by this node's peer-list position. */
-  ClosedLoop(commpass::Commpass &instance, Registers &regs, const Config &config, std::size_t my_index)
+  /** A loop over `regs` with the mix of `config`, its streams seeded by this node's writer id. */
+  ClosedLoop(commpass::Commpass &instance, Registers &regs, const Config &config, std::uint16_t wid)
       // Deterministic per-node seeding: a re-run reproduces every client's sequence of keys and kinds.
       // NOLINTNEXTLINE(cert-msc32-c,cert-msc51-cpp): reproducibility is the point
-      : m_instance(instance), m_regs(regs), m_config(config), m_rng(SEED_BASE + my_index),
+      : m_instance(instance), m_regs(regs), m_config(config), m_rng(SEED_BASE + wid),
         m_zipfian(config.registers, ZIPF_THETA), m_uniform(0, config.registers - 1) {}
 
   /** Runs the warm-up and the measured window, and returns what the window measured. */
@@ -565,9 +565,8 @@ int run_bench(const Config &config) {
     regs.push_back(std::make_unique<disk_paxos::DiskPaxosRegister<Value>>(instance, blocks, self));
   }
 
-  std::size_t my_index = 0;
   try {
-    my_index = examples::args::index_of(config.peers, my_name);
+    (void) examples::args::index_of(config.peers, my_name);
   } catch (const examples::args::Usage &) {
     std::cerr << my_name << ": not in the peer list\n";
     return 1;
@@ -578,7 +577,7 @@ int run_bench(const Config &config) {
   }
 
   std::this_thread::sleep_for(bench::PEER_SETTLE);  // let the members reach their loops
-  ClosedLoop<N> loop(instance, regs, config, my_index);
+  ClosedLoop<N> loop(instance, regs, config, regs.front()->block_register(self).wid());
   const Measured measured = loop.run();
 
   if (!bench::write_latency_dump(config.dump_dir, my_name, measured.samples)) {

@@ -430,8 +430,6 @@ class DiskPaxosRegister {
       close_round();
       return;
     }
-    ++m_statistics.rounds;  // a round that sends nothing costs no round trip, and is not counted
-
     // An engine that refuses a batch ends the operation before the throw, so the handle is not left busy.
     try {
       send_round(requests);
@@ -440,6 +438,7 @@ class DiskPaxosRegister {
       abandon();
       throw;
     }
+    ++m_statistics.rounds;  // a round that sends nothing costs no round trip, and is not counted
     if (m_pending == 0) {
       close_round();
     }
@@ -553,6 +552,9 @@ class DiskPaxosRegister {
 
   /** End the operation in flight without completing it, before a throw: the handle can start another. */
   void abandon() {
+    if (m_operation.has_value()) {
+      m_statistics.attempts += m_operation->attempts();
+    }
     m_operation.reset();
     m_on_done = nullptr;
     m_requests.clear();
