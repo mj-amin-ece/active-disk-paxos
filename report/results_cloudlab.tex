@@ -13,43 +13,45 @@ its command lines were checked. The boxes below mark where the figures and table
 them from the campaign's CSV.
 \end{keypoint}}
 
-\begin{figure}[H]
+\begin{figure*}[!tp]
 \centering
 \figorpending{figures/adp-groupl-xl170-ranked.pdf}{\linewidth}{%
-  Run \code{python3 analysis/adp/campaign.py run groupl-xl170}, then \code{campaign.py table} and
-  \code{report/make\_tables.py}: this figure is then
-  \code{report/figures/adp-groupl-xl170-ranked.pdf}, the latency against throughput of the three backends for
+  Run \code{python3 analysis/\allowbreak{}adp/\allowbreak{}campaign.py run groupl-xl170}, then \code{campaign.py table} and
+  \code{report/\allowbreak{}make\_tables.py}: this figure is then
+  \code{report/\allowbreak{}figures/\allowbreak{}adp-groupl-xl170-ranked.pdf}, the latency against throughput of the three backends for
   every workload and member count.}
 \caption{xl170: median (solid) and 99th-percentile (dashed) latency against throughput; rows are the
 workloads, columns the member counts, colours the backends (UDP blue, AF\_XDP orange, RDMA green).}
 \label{fig:xl170}
-\end{figure}
+\end{figure*}
 
-\begin{figure}[H]
+\begin{figure*}[!tp]
 \centering
 \figorpending{figures/adp-groupl-xl170-unloaded.pdf}{0.95\linewidth}{%
   The unloaded latency ($N=1$) against the member count, from the same run.}
 \caption{xl170: unloaded median latency against the number of replicas.}
 \label{fig:xl170-unloaded}
-\end{figure}
+\end{figure*}
 
 \IfFileExists{generated/groupl-xl170-peak.tex}{%
-\begin{table}[H]\centering\small\input{generated/groupl-xl170-peak.tex}
-\caption{xl170: peak throughput of each curve, and the latency at the peak.}\end{table}}{}
+\begin{table*}[!tp]\centering\small\caption{xl170: peak throughput of each curve, and the latency at the peak.}\label{tab:xl170-peak}
+\begin{adjustbox}{max width=\textwidth}\input{generated/groupl-xl170-peak.tex}\end{adjustbox}
+\end{table*}}{}
 \IfFileExists{generated/groupl-xl170-unloaded.tex}{%
-\begin{table}[H]\centering\small\input{generated/groupl-xl170-unloaded.tex}
-\caption{xl170: latency (µs) at one operation in flight.}\end{table}}{}
+\begin{table}[!tbp]\centering\small\caption{xl170: latency (µs) at one operation in flight.}\label{tab:xl170-unloaded}
+\begin{adjustbox}{max width=\columnwidth}\input{generated/groupl-xl170-unloaded.tex}\end{adjustbox}
+\end{table}}{}
 
 \IfFileExists{generated/groupl-xl170-peak.tex}{%
-\paragraph{What the xl170 shows.}
+\paragraph{What the xl170 shows}
 All 270 points ran, each once, and every one has every client loading before any window opened.
 \begin{itemize}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Unloaded latency.} RDMA completes an operation, two quorum round trips, in 12 to 13\,µs at every
+  \item \textbf{Unloaded latency} (\cref{tab:xl170-unloaded,fig:xl170-unloaded}). RDMA completes an operation, two quorum round trips, in 12 to 13\,µs at every
     $n$, with a 99th percentile under 15\,µs. UDP takes 48\,µs at $n=1$ and 59 to 73\,µs at $n=3$ and 5. AF\_XDP is
     the slowest unloaded, 71 to 94\,µs, against the prediction of \cref{sec:backends-why}. We attribute that to
     its idle policy, which blocks at once, so that at one operation in flight every message pays a wake-up, while
     UDP polls for 200\,µs after an event and never sleeps between rounds this short. We did not isolate it.
-  \item \textbf{Peak throughput.} At $n=1$ RDMA peaks at 662 to 666\,kops/s on the ladder, AF\_XDP at 484 to 500
+  \item \textbf{Peak throughput} (\cref{tab:xl170-peak}). At $n=1$ RDMA peaks at 662 to 666\,kops/s on the ladder, AF\_XDP at 484 to 500
     and UDP at 75 to 82: the kernel's network stack, not the protocol, limits UDP to a sixth of AF\_XDP. With every
     client node at $N=4$, off the ladder, RDMA serves 688 to 695\,kops/s (\cref{sec:setup}). For RDMA and AF\_XDP each
     step from $n=1$ to 3 to 5 roughly halves the peak (RDMA about 663, 303 and 152\,kops/s); UDP's goes from 79 to 58
@@ -76,50 +78,52 @@ As for the xl170, this version has \textbf{no r320 measurement}: the campaign, t
 plane have not been run on the cluster yet.
 \end{keypoint}}
 
-\begin{figure}[H]
+\begin{figure*}[!tp]
 \centering
 \figorpending{figures/adp-groupl-r320-ranked.pdf}{\linewidth}{%
   Run \code{just tune groupl-r320}, \code{just rdma groupl-r320} and
   \code{python3 analysis/adp/campaign.py run groupl-r320 -{}-ipoib}: this figure is then
-  \code{report/figures/adp-groupl-r320-ranked.pdf}, with RDMA over native InfiniBand as a fourth series.}
+  \code{report/\allowbreak{}figures/\allowbreak{}adp-groupl-r320-ranked.pdf}, with RDMA over native InfiniBand as a fourth series.}
 \caption{r320: median (solid) and 99th-percentile (dashed) latency against throughput, with RDMA on the
 Ethernet port (RoCE, green) and on the InfiniBand port (yellow).}
 \label{fig:r320}
-\end{figure}
+\end{figure*}
 
-\begin{figure}[H]
+\begin{figure*}[!tp]
 \centering
 \figorpending{figures/adp-groupl-r320-unloaded.pdf}{0.95\linewidth}{%
   The unloaded latency against the member count, from the same run.}
 \caption{r320: unloaded median latency against the number of replicas.}
 \label{fig:r320-unloaded}
-\end{figure}
+\end{figure*}
 
 \IfFileExists{generated/groupl-r320-peak.tex}{%
-\begin{table}[H]\centering\small\input{generated/groupl-r320-peak.tex}
-\caption{r320: peak throughput of each curve, and the latency at the peak.}\end{table}}{}
+\begin{table*}[!tp]\centering\small\caption{r320: peak throughput of each curve, and the latency at the peak.}\label{tab:r320-peak}
+\begin{adjustbox}{max width=\textwidth}\input{generated/groupl-r320-peak.tex}\end{adjustbox}
+\end{table*}}{}
 \IfFileExists{generated/groupl-r320-unloaded.tex}{%
-\begin{table}[H]\centering\small\input{generated/groupl-r320-unloaded.tex}
-\caption{r320: latency (µs) at one operation in flight.}\end{table}}{}
+\begin{table}[!tbp]\centering\small\caption{r320: latency (µs) at one operation in flight.}\label{tab:r320-unloaded}
+\begin{adjustbox}{max width=\columnwidth}\input{generated/groupl-r320-unloaded.tex}\end{adjustbox}
+\end{table}}{}
 
 \IfFileExists{generated/groupl-r320-peak.tex}{%
-\paragraph{What the r320 shows.}
+\paragraph{What the r320 shows}
 All 360 points ran, each once, pinned to core 1 on the tuned nodes (\cref{sec:setup}, Pinning on the r320), and
 every one has every
 client loading before any window opened. The ladder adds clients at $N=4$ (\cref{sec:setup}).
 \begin{itemize}[leftmargin=*,itemsep=2pt]
-  \item \textbf{Unloaded latency.} RDMA over InfiniBand takes 11 to 13\,µs, and over RoCE 14 to 18\,µs. UDP takes 55
+  \item \textbf{Unloaded latency} (\cref{tab:r320-unloaded,fig:r320-unloaded}). RDMA over InfiniBand takes 11 to 13\,µs, and over RoCE 14 to 18\,µs. UDP takes 55
     to 69\,µs, and AF\_XDP in copy mode 91 to 120\,µs, the slowest again.
   \item \textbf{InfiniBand against RoCE.} The run settles the question of \cref{sec:backends-why}: unloaded,
     InfiniBand is 3 to 7\,µs faster at every $n$. Their peaks are the same at $n=1$ (476 to 480 against 470 to
     474\,kops/s) and $n=5$ (118 to 120 against 117 to 120), but RoCE reaches 261 to 265\,kops/s at $n=3$ and
     InfiniBand 219 to 221. The InfiniBand plane fans a request out by unicast, where RoCE has a hardware multicast
-    group (\code{ansible/commpass/rdma.yaml}); we did not isolate whether that is the cause.
+    group (\code{ansible/\allowbreak{}commpass/\allowbreak{}rdma.yaml}); we did not isolate whether that is the cause.
   \item \textbf{One replica against three.} RoCE's unloaded latency is higher with one replica than with three,
     on both testbeds (18 against 14.5\,µs here, 13.3 against 12.1 on the xl170), and so is AF\_XDP's on the r320
     (120 against 109\,µs), against the model. InfiniBand shows no such step (11.5 against 11.2\,µs). We did not
     find the cause.
-  \item \textbf{Peak throughput.} At $n=1$ RDMA peaks at 470 to 480\,kops/s, AF\_XDP at 113.5 to 115 and UDP at 71
+  \item \textbf{Peak throughput} (\cref{tab:r320-peak}). At $n=1$ RDMA peaks at 470 to 480\,kops/s, AF\_XDP at 113.5 to 115 and UDP at 71
     to 72. Copy mode leaves AF\_XDP only 1.6 times UDP's peak, against 6 times on the xl170. As there, the peak falls
     with $n$, and at $n=5$ one client node at $N=4$ reaches RDMA's peak.
   \item \textbf{Workloads and load.} The three workloads agree within 16\,\% at every peak. Under the heaviest

@@ -6,9 +6,9 @@
 The assignment's bonus is to implement and test the protocol of the other group, Disk Paxos (Gafni and
 Lamport~\cite{gl03}), once our own is done. We built and tested it; we did not run its campaign. Its files are:
 \begin{itemize}[nosep]
-  \item the protocol, \code{examples/protocols/disk\_paxos\_core.h};
-  \item its tests, \code{examples/protocols/tests/disk\_paxos\_test.cpp};
-  \item its benchmark, \code{examples/dp\_ycsb.cpp}, and its scripts under \code{analysis/dp/}.
+  \item the protocol, \code{examples/\allowbreak{}protocols/\allowbreak{}disk\_paxos\_core.h};
+  \item its tests, \code{examples/\allowbreak{}protocols/\allowbreak{}tests/\allowbreak{}disk\_paxos\_test.cpp};
+  \item its benchmark, \code{examples/\allowbreak{}dp\_ycsb.cpp}, and its scripts under \code{analysis/\allowbreak{}dp/\allowbreak{}}.
 \end{itemize}
 
 \subsection{Design}
@@ -19,7 +19,7 @@ per client, with a replica slot on every member: the memory grows with the numbe
 Paxos register keeps one slot per replica. That is the trade the Active Disk Paxos paper makes: by its Theorem~7, a
 ranked register for $n$ processes needs at least $n$ read/write registers.
 
-A ballot follows Fig.~1 of the paper. It has two phases, and each phase is two rounds:
+A ballot follows Fig.~1 of the Disk Paxos paper~\cite{gl03}. It has two phases, and each phase is two rounds:
 \begin{enumerate}[nosep]
   \item a \emph{write round}: the client writes its block to every disk and waits for a majority to acknowledge;
   \item a \emph{read round}: it reads every other client's block from exactly the disks that acknowledged, and waits
@@ -62,8 +62,8 @@ The 11 tests follow the plan of \cref{sec:tests}:
 The second driver test takes the read round over two batches, one per other client. A third one holds a batch open on
 another client's block, so the engine refuses the read round: the operation throws and the handle is free again. A
 read round that fails because a disk stopped answering happens only on a real cluster, and no test covers it.
-\code{analysis/dp/mutate.py} injected 8 bugs, one at a time, and every one was caught; the randomized check catches
-each of them (\code{report/generated/local-dp-mutations.txt}):
+\code{analysis/\allowbreak{}dp/\allowbreak{}mutate.py} injected 8 bugs, one at a time, and every one was caught; the randomized check catches
+each of them (\code{report/\allowbreak{}generated/\allowbreak{}local-dp-mutations.txt}):
 \begin{itemize}[nosep]
   \item the own block left out of the blocks seen;
   \item a higher ballot that does not abort, or that aborts only in the first phase;
@@ -73,7 +73,7 @@ each of them (\code{report/generated/local-dp-mutations.txt}):
 \end{itemize}
 
 \subsection{Comparison with our register}
-\code{analysis/dp/compare.sh} runs both on the loopback with three members, 64 keys and 16-byte values, three runs of
+\code{analysis/\allowbreak{}dp/\allowbreak{}compare.sh} runs both on the loopback with three members, 64 keys and 16-byte values, three runs of
 each point (\cref{tab:dp-comparison}). With one client, the two cost the same, 2.00 rounds and about 8\,µs: Disk
 Paxos has no other block to read, so its read rounds send nothing. With two clients, the price of the protocol shows: its
 read rounds read the block of the other client, two more round trips per operation. Its ballots also abort 0.31 times
@@ -93,12 +93,12 @@ aborts 0.45 against 0.05 times per operation, and its 99th percentile is 450 aga
 4 plus twice the aborts by about 0.2, so a fifth to a third of the aborts come in the second phase. These are loopback
 numbers on one VM, like those of \cref{sec:local}: they compare the protocols' work, not a network.
 
-\begin{table}[h]
-\centering\footnotesize\setlength{\tabcolsep}{4pt}
-\IfFileExists{generated/local-dp-comparison.tex}{\resizebox{\linewidth}{!}{\input{generated/local-dp-comparison.tex}}}{\textit{(table pending)}}
-\caption{Disk Paxos (DP) against Active Disk Paxos with the ranked read (ADP), 3 members on the loopback. The load is
+\begin{table*}[!tp]
+\centering\caption{Disk Paxos (DP) against Active Disk Paxos with the ranked read (ADP), 3 members on the loopback. The load is
 the number of clients times the operations each keeps in flight. The median of three runs,
 with their range where they differ; the counters and percentiles are averaged over the clients, the throughput is
-their sum (raw output: \code{report/generated/local-dp-comparison.txt}).}
-\label{tab:dp-comparison}
-\end{table}
+their sum (raw output: \code{report/\allowbreak{}generated/\allowbreak{}local-dp-comparison.txt}).}\label{tab:dp-comparison}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\IfFileExists{generated/local-dp-comparison.tex}{\resizebox{\linewidth}{!}{\input{generated/local-dp-comparison.tex}}}{\textit{(table pending)}}
+
+\end{table*}

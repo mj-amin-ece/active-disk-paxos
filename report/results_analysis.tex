@@ -65,7 +65,8 @@ The protocol is identical on the three backends, which differ only in what one r
   \item \textbf{Adding replicas adds fault tolerance, not throughput.} Consistent with the runs: the peak falls
     with every step of $n$ on every backend of both testbeds, and the three workloads give the same curves. But
     the peaks have fewer client nodes at each step (6, 4, 2). With one client node at $N=16$ on the xl170, RDMA
-    still halves with each step (432 to 438, 214 to 216, 143 to 147\,kops/s), while AF\_XDP falls far less (143
+    still falls at each step, by half and then by a third (432 to 438, 214 to 216, 143 to
+    147\,kops/s), while AF\_XDP falls far less (143
     to 165, 138 to 144, 106 to 118).
   \item \textbf{The xl170 beats the r320.} True for every peak but one, UDP at $n=3$: there the tuned and pinned
     r320 reaches 69\,kops/s and the untuned, unpinned xl170 60. The widest gap is AF\_XDP's, zero-copy against copy

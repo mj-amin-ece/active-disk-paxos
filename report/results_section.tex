@@ -7,7 +7,7 @@
 \label{sec:local}
 
 Before CloudLab, the whole grid ran on one Linux host: an Ubuntu 24.04 VM with 10 vCPUs, all processes sharing
-it, UDP over the loopback (\code{analysis/adp/local.py}). It has 120 points: $n\in\{1,3,5\}$, the three workloads,
+it, UDP over the loopback (\code{analysis/\allowbreak{}adp/\allowbreak{}local.py}). It has 120 points: $n\in\{1,3,5\}$, the three workloads,
 and the campaign's ladder with two client processes at most (one client with $N=1\dots16$, then two clients at
 $N=16$, 32 and 64), plus the fast read for the read and mixed workloads. Each client measures 20\,000 operations
 after 2\,000 of warm-up and at least 3\,s of load, and keeps its load on until both clients have their records. The
@@ -21,7 +21,7 @@ What they do show is the \emph{shape} of the protocol: its rounds per operation,
 read to the ranked read, and the trend with the replica count.
 \end{keypoint}
 
-\paragraph{Rounds per operation.}
+\paragraph{Rounds per operation}
 Every single-client point of the ranked protocol costs exactly 2.00 rounds per operation, the minimum: one rr-read
 round, one rr-write round. Reads and writes alike. The fast read costs 1.00 round on the read workload and about
 1.50 on the mixed one, where half the operations are writes. Rounds above these minima appear only with two
@@ -30,36 +30,36 @@ refreshes and at most 0.04 aborts per operation. Both clients draw from the same
 operation often meets a key that the other client changed since this client last touched it. The cached seed then
 misses, and the rank is behind a finished operation's, which a refresh repairs at the cost of a round.
 
-\begin{table}[h]
+\begin{table}[!tbp]
 \centering\small
-\IfFileExists{generated/local-counters.tex}{\input{generated/local-counters.tex}}{\textit{(table pending)}}
 \caption{Local run: the protocol's counters at the most loaded point of each curve (two clients, 64 operations in
-flight each, 1024 registers).}
-\label{tab:local-counters}
+flight each, 1024 registers).}\label{tab:local-counters}
+\IfFileExists{generated/local-counters.tex}{\begin{adjustbox}{max width=\columnwidth}\input{generated/local-counters.tex}\end{adjustbox}}{\textit{(table pending)}}
+
 \end{table}
 
-\paragraph{Unloaded latency and the replica count.}
+\paragraph{Unloaded latency and the replica count}
 \Cref{tab:local-unloaded} and \cref{fig:local-unloaded} give the latency at one operation in flight. It grows with
 $n$, because each round fans out to every replica and waits for a larger majority. On one host, the replicas also
 share its cores, so $n=5$ is penalised more than it would be on separate machines. Ranked reads and writes cost
 about the same, as the model predicts (\cref{sec:model}): both are two rounds. The fast read roughly halves the
 median read latency (4.7 to 2.4\,µs at $n=1$, 8.4 to 4.8 at $n=3$, 17.2 to 7.2 at $n=5$).
 
-\begin{table}[h]
+\begin{table}[!tbp]
 \centering\small
-\IfFileExists{generated/local-unloaded.tex}{\input{generated/local-unloaded.tex}}{\textit{(table pending)}}
-\caption{Local run: median and 99th-percentile latency (µs) at one operation in flight.}
-\label{tab:local-unloaded}
+\caption{Local run: median and 99th-percentile latency (µs) at one operation in flight.}\label{tab:local-unloaded}
+\IfFileExists{generated/local-unloaded.tex}{\begin{adjustbox}{max width=\columnwidth}\input{generated/local-unloaded.tex}\end{adjustbox}}{\textit{(table pending)}}
+
 \end{table}
 
-\begin{figure}[h]
+\begin{figure*}[!tp]
 \centering
 \IfFileExists{figures/adp-local-unloaded.pdf}{\includegraphics[width=\linewidth]{figures/adp-local-unloaded.pdf}}{\textit{(figure pending)}}
 \caption{Local run: median latency at one operation in flight against the number of replicas.}
 \label{fig:local-unloaded}
-\end{figure}
+\end{figure*}
 
-\paragraph{Latency against throughput.}
+\paragraph{Latency against throughput}
 \Cref{fig:local-ranked} is the figure the assignment asks for, drawn by the same code as the CloudLab figures. On
 this host one client stops gaining throughput at 2 to 16 operations in flight: about 340\,kops/s at $n=1$ (300 for
 writes), 130 at $n=3$ and 55 to 64 at $n=5$. Its latency then grows with $N$. A second client at $N=16$ adds throughput at $n=3$ (157 to
@@ -72,16 +72,16 @@ the repeated runs of the ablation vary by up to 8\,\% at a two-client point, and
 by more (the write curve at $n=1$ drops from 294 to 199\,kops/s between $N=2$ and 8, then recovers). The slowest
 operation of any point of the grid took 27\,ms.
 
-\begin{figure}[p]
+\begin{figure*}[!tp]
 \centering
-\IfFileExists{figures/adp-local-ranked.pdf}{\includegraphics[width=\linewidth]{figures/adp-local-ranked.pdf}}{\textit{(figure pending)}}
+\IfFileExists{figures/adp-local-ranked.pdf}{\includegraphics[width=0.92\linewidth]{figures/adp-local-ranked.pdf}}{\textit{(figure pending)}}
 \caption{Local run, ranked reads: median (solid) and 99th-percentile (dashed) latency against throughput. Each
 point is one offered load ($1\times1$ to $1\times16$, then $2\times16$, $2\times32$ and $2\times64$), in order.
 All processes share one VM, so the curves stop gaining throughput after a few operations in flight.}
 \label{fig:local-ranked}
-\end{figure}
+\end{figure*}
 
-\paragraph{The comparison with ABD.}
+\paragraph{The comparison with ABD}
 \Cref{tab:local-abd} runs commpass's CAS-ABD (\code{abd\_ycsb}) and our register on the same host, 3 replicas, one
 operation in flight, 64 registers and 16-byte values, three times each. Writes take two rounds in both protocols,
 and their medians are close (7.7 against 8.0\,µs). The ranked read costs about twice ABD's read (7.9 against
@@ -89,16 +89,16 @@ and their medians are close (7.7 against 8.0\,µs). The ranked read costs about 
 read (4.0\,µs). It still sends a compare-and-swap carrying two slots, where ABD sends a plain read, but on the loopback
 that difference does not show.
 
-\begin{table}[h]
+\begin{table*}[!tp]
 \centering\small
-\IfFileExists{generated/local-abd-comparison.tex}{\input{generated/local-abd-comparison.tex}}{\textit{(table pending)}}
 \caption{Local run: CAS-ABD against Active Disk Paxos, $n=3$, one client, one operation in flight. The median of three
 runs, with their range in parentheses where they differ (raw output:
-\code{report/generated/local-abd-comparison.txt}).}
-\label{tab:local-abd}
-\end{table}
+\code{report/\allowbreak{}generated/\allowbreak{}local-abd-comparison.txt}).}\label{tab:local-abd}
+\IfFileExists{generated/local-abd-comparison.tex}{\begin{adjustbox}{max width=\textwidth}\input{generated/local-abd-comparison.tex}\end{adjustbox}}{\textit{(table pending)}}
 
-\paragraph{High contention.}
+\end{table*}
+
+\paragraph{High contention}
 \Cref{tab:local-contention} puts two clients with 8 operations in flight each on only 8 registers, a 50/50 mix, so
 every register always has an operation of each client on it. Each client measures 200\,000 operations, and the run
 is repeated three times. Every operation completes, and the slowest of a run took 39 to 52\,ms with the ranked read; before
@@ -112,16 +112,16 @@ abort nobody. Operations take 2.33 rounds, the read median falls from about 45 t
 the ranked read, and the slowest operation took at most 6.5\,ms. Its aborts do not fall alike: one client aborts
 0.18 times per operation, as often as with the ranked read, and the other 0.12.
 
-\begin{table}[h]
-\centering\footnotesize\setlength{\tabcolsep}{4pt}
-\IfFileExists{generated/local-contention.tex}{\input{generated/local-contention.tex}}{\textit{(table pending)}}
-\caption{Local run, high contention: 3 replicas, two clients with 8 operations in flight each on 8 registers, 50/50
+\begin{table*}[!tp]
+\centering\caption{Local run, high contention: 3 replicas, two clients with 8 operations in flight each on 8 registers, 50/50
 mix, three runs per read path. One row per client and run; the last column is the slowest measured operation.
-Latencies in µs unless stated (raw output: \code{report/generated/local-contention.txt}).}
-\label{tab:local-contention}
-\end{table}
+Latencies in µs unless stated (raw output: \code{report/\allowbreak{}generated/\allowbreak{}local-contention.txt}).}\label{tab:local-contention}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\IfFileExists{generated/local-contention.tex}{\begin{adjustbox}{max width=\textwidth}\input{generated/local-contention.tex}\end{adjustbox}}{\textit{(table pending)}}
 
-\paragraph{Ablations.}
+\end{table*}
+
+\paragraph{Ablations}
 \Cref{tab:local-ablation} switches off the three engineering rules of \cref{sec:design} one at a time, on $n=3$
 with the mix, three runs each. Without the refresh, the two-client point aborts 0.32 times per operation (median),
 and each abort waits for a backoff. With it, almost all of those become immediate refreshes: 0.03 aborts and 0.30
@@ -133,13 +133,13 @@ rules shows in the throughput or the median latency at this point, where the ran
 refresh removes backoffs, not rounds (2.61 rounds either way), and the prediction removes rounds; whether that
 matters is a question for the cluster, where the CPU is not shared.
 
-\begin{table}[h]
-\centering\footnotesize\setlength{\tabcolsep}{4pt}
-\IfFileExists{generated/local-ablation.tex}{\input{generated/local-ablation.tex}}{\textit{(table pending)}}
-\caption{Local run, ablations on $n=3$, mixed workload: the median of three runs, with the range of the runs in
-parentheses where they differ (raw output: \code{report/generated/local-ablation.txt}).}
-\label{tab:local-ablation}
-\end{table}
+\begin{table*}[!tp]
+\centering\caption{Local run, ablations on $n=3$, mixed workload: the median of three runs, with the range of the runs in
+parentheses where they differ (raw output: \code{report/\allowbreak{}generated/\allowbreak{}local-ablation.txt}).}\label{tab:local-ablation}
+\footnotesize\setlength{\tabcolsep}{4pt}
+\IfFileExists{generated/local-ablation.tex}{\begin{adjustbox}{max width=\textwidth}\input{generated/local-ablation.tex}\end{adjustbox}}{\textit{(table pending)}}
+
+\end{table*}
 
 \subsection{Without CloudLab: three backends, a cluster of VMs, and failures}
 \label{sec:without}
@@ -152,8 +152,8 @@ needs more rounds than UDP. The runs use virtual network devices and software RD
 and latency say nothing about the backends, and we do not compare them.
 \end{keypoint}
 
-\paragraph{Two backends in one VM.}
-\code{analysis/adp/backends.sh} puts every process in a network namespace of its own, so every message crosses a veth
+\paragraph{Two backends in one VM}
+\code{analysis/\allowbreak{}adp/\allowbreak{}backends.sh} puts every process in a network namespace of its own, so every message crosses a veth
 pair and a bridge. It runs three members with the mix at four loads, three times on UDP and three times on
 AF\_XDP (\cref{tab:local-backends}). Every run completed, and every client was loading before any window opened.
 With one client, both backends cost exactly 2.00 rounds per operation. With two, they refresh 0.30 times per
@@ -162,16 +162,16 @@ account for about 0.3 of those extra rounds on both backends. The rest are round
 swap that found the slot changed, and AF\_XDP has more of them. We did not establish why. The XDP program attached in driver mode (\code{xdp}) on the veth interfaces, which have no zero-copy
 mode. RDMA cannot run this way: Soft-RoCE does not cross network namespaces on the VM's kernel (6.8).
 
-\begin{table}[h]
+\begin{table}[!tbp]
 \centering\small
-\IfFileExists{generated/local-backends.tex}{\input{generated/local-backends.tex}}{\textit{(table pending)}}
 \caption{One VM, each process in its own network namespace: 3 members, mixed workload, three runs per backend and
 load. The median of the runs, with their range where they differ (raw output:
-\code{report/generated/local-backends.txt}).}
-\label{tab:local-backends}
+\code{report/\allowbreak{}generated/\allowbreak{}local-backends.txt}).}\label{tab:local-backends}
+\IfFileExists{generated/local-backends.tex}{\begin{adjustbox}{max width=\columnwidth}\input{generated/local-backends.tex}\end{adjustbox}}{\textit{(table pending)}}
+
 \end{table}
 
-\paragraph{A cluster of four VMs.}
+\paragraph{A cluster of four VMs}
 For RDMA, and for the play itself, we cloned the build VM into four VMs of 3 virtual CPUs and 6\,GB each, on a shared
 virtual network, each with a Soft-RoCE device. The campaign drove the Ansible play on them exactly as it would on
 CloudLab, with \code{--nodes 4}: one and three members, the mix, and UDP, AF\_XDP and RDMA. All 48 points completed.
@@ -185,19 +185,19 @@ Two points of one curve ran badly once: UDP with three members and one client. A
 the 50\,000 measured operations took over 10\,ms, the slowest 69\,ms, and the throughput fell to 5.8\,kops/s from
 20.5 at 16. At 64, the 64 operations in flight stalled together once for 289\,ms, and 501 more took 10 to 20\,ms.
 None of them aborted. Two reruns of the curve had their slowest operations at 4.3 and 4.4\,ms at 32, and at 6.9 and
-8.6\,ms at 64 (\code{report/generated/local-limavm-reruns.txt}). The likely cause is the VMs' shared host or their
+8.6\,ms at 64 (\code{report/\allowbreak{}generated/\allowbreak{}local-limavm-reruns.txt}). The likely cause is the VMs' shared host or their
 user-space network, but we did not establish it.
 
-\begin{table}[h]
+\begin{table}[!tbp]
 \centering\small
-\IfFileExists{generated/limavm-counters.tex}{\input{generated/limavm-counters.tex}}{\textit{(table pending)}}
 \caption{The cluster of four VMs: the protocol's counters at the most loaded point of each curve, mixed workload.
-RDMA is Soft-RoCE. Result files: \code{results/adp/limavm/}.}
-\label{tab:limavm-counters}
+RDMA is Soft-RoCE. Result files: \code{results/\allowbreak{}adp/\allowbreak{}limavm/\allowbreak{}}.}\label{tab:limavm-counters}
+\IfFileExists{generated/limavm-counters.tex}{\begin{adjustbox}{max width=\columnwidth}\input{generated/limavm-counters.tex}\end{adjustbox}}{\textit{(table pending)}}
+
 \end{table}
 
-\paragraph{Failures.}
-\code{analysis/adp/failure.sh} runs three members and one client on the loopback, 8 operations in flight, and a
+\paragraph{Failures}
+\code{analysis/\allowbreak{}adp/\allowbreak{}failure.sh} runs three members and one client on the loopback, 8 operations in flight, and a
 window of 1\,000\,000 operations; its raw output is \code{report/generated/\allowbreak local-failure.txt}. With every
 member up, the median latency was 57\,µs and the slowest operation 0.39\,ms. Killing one member 3.0\,s into a
 6.5\,s window, which the script checks, changed nothing visible: the client completed every operation at 2.00 rounds
