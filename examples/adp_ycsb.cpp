@@ -16,6 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <functional>
 #include <iomanip>
@@ -539,17 +540,62 @@ template<std::size_t N>
 int run_bench(const Config &config) {
   using Value = Payload<N>;
 
-  commpass::Commpass instance =
-      commpass::Commpass::init(config.iface, config.peers,
-                               commpass::Commpass::Options{.backend = config.backend,
-                                                           .role = config.role,
-                                                           .port = static_cast<std::uint16_t>(config.port)});
+  // Change 1 of 7: busy polling with ADP_SPIN.
+  // When ADP_SPIN is set, every wait policy is raised to HIGH_THROUGHPUT, so an idle process keeps polling the
+  // network instead of sleeping. The options are built here, before init, so that the flag can be applied.
+  // Why: AF_XDP was slow at low load, and we wanted to know how much of that was the time to wake up. Polling halves
+  // its unloaded latency on the r320 but costs throughput under load, so it stays off by default.
+  commpass::Commpass::Options options{.backend = config.backend,
+                                      .role = config.role,
+                                      .port = static_cast<std::uint16_t>(config.port)};
+
+  if (std::getenv("ADP_SPIN") != nullptr) {
+    options.system.power_level = commpass::async::Policy::HIGH_THROUGHPUT;
+  }
+
+  commpass::Commpass instance = commpass::Commpass::init(config.iface, config.peers, options);
 
   typename ClosedLoop<N>::Registers regs;
   regs.reserve(config.registers);
   const std::vector<std::string> names = register_names(config.registers);
+
+  // Change 2 of 7: the backoff set at run time with ADP_BACKOFF.
+  // The variable sets the backoff of every register, so a campaign can try many backoffs without a rebuild. When it
+  // is not set, every register uses the default window of 20 microseconds to 2 milliseconds.
+  // Why: that default collapses on 64 hot keys, and we needed to sweep other windows. Changes 3, 4 and 6 each add
+  // one field to the end of the variable.
+  active_disk_paxos::Backoff backoff{};
+
+  if (const char *text = std::getenv("ADP_BACKOFF")) {
+    // "<base_us>,<cap_us>[,<reset_after>[,<shrink>[,<reset_abort_rate>]]]"
+    const std::string value(text);
+    const std::size_t comma = value.find(',');
+    const std::size_t second = value.find(',', comma + 1);
+
+    backoff.base = std::chrono::microseconds(std::stoll(value.substr(0, comma)));
+    backoff.cap = std::chrono::microseconds(std::stoll(value.substr(comma + 1, second - comma - 1)));
+
+    // Change 3 of 7 (reset after N aborts): the third field, reset_after.
+    if (second != std::string::npos) {
+      const std::size_t third = value.find(',', second + 1);
+      backoff.reset_after = std::stoull(value.substr(second + 1, third - second - 1));
+
+      // Change 4 of 7 (adaptive backoff window): the fourth field, shrink. Any value above 0 turns the window on.
+      if (third != std::string::npos) {
+        const std::size_t fourth = value.find(',', third + 1);
+        backoff.shrink = std::stoull(value.substr(third + 1, fourth - third - 1));
+
+        // Change 6 of 7 (reset switch of the adaptive window): the fifth field, reset_abort_rate.
+        if (fourth != std::string::npos) {
+          backoff.reset_abort_rate = std::stod(value.substr(fourth + 1));
+        }
+      }
+    }
+  }
+
   for (const std::string &name : names) {
-    regs.push_back(std::make_unique<active_disk_paxos::AtomicRegister<Value>>(instance, name, config.fast_read));
+    regs.push_back(
+        std::make_unique<active_disk_paxos::AtomicRegister<Value>>(instance, name, config.fast_read, backoff));
   }
 
   const std::string my_name = instance.local_system().name();
