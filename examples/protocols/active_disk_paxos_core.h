@@ -20,28 +20,25 @@
 #include <vector>
 
 /*
- * Active Disk Paxos as a linearizable read/write register over the register primitives of commpass (the programs'
- * layer). The paper is Chockler and Malkhi, "Active Disk Paxos with infinitely many processes", Distributed Computing
- * 18(1), 2005. It builds three things, and this file follows them in order:
+ * Active Disk Paxos (ADP) as a linearizable read/write register on commpass, by Chockler and Malkhi, "Active Disk
+ * Paxos with infinitely many processes", 2005.
  *
- * - Fig. 3, one ranked register on one disk. The disk is a read-modify-write object x = (rR, wR, val). Here x is the
- *   slot of one replica, and a compare-and-swap loop on that slot emulates the read-modify-write. The client computes
- *   the slot the disk's procedure would leave, and swaps it in if the slot did not change meanwhile.
- * - Fig. 4, the fault-tolerant ranked register. rr-read and rr-write run on every replica and wait for a majority. A
- *   read returns the pair of the highest write rank. A write aborts if any replica in the majority refused it.
- * - Fig. 2, the atomic object over the ranked register. An operation chooses a rank, rr-reads the state, applies itself
- *   to it and rr-writes the result with the same rank; on an abort it retries with a higher rank. The paper's leader
- *   oracle is a randomized exponential backoff here.
+ * The file builds the three layers of the paper:
  *
- * The emulated object is a read/write register. The paper's operation sequence is therefore kept in compressed form:
- * the value, and the tag of the write that produced it. A write applies itself only over an older tag. That rule
- * makes a retried write idempotent: a write whose first attempt was adopted by someone else is never applied twice.
+ * - A ranked register on one disk. The disk is the slot of one replica, and a compare-and-swap loop on it emulates
+ *   the read-modify-write of the disk (Figure 3).
+ * - The fault-tolerant ranked register: rr-read and rr-write on every replica, waiting for a majority (Figure 4).
+ * - The atomic register: pick a rank, rr-read, apply the operation, rr-write; on an abort, retry higher (Figure 2).
  *
- * One optimization lies outside the paper and is off by default: the fast read. A read first surveys a majority with
- * compares that change nothing. If the majority agrees on one write rank, that state is installed at a majority. Fig.
- * 4 then makes every later rr-read see it, and the read returns it in one round trip. Otherwise it runs Fig. 2.
+ * Where it differs from the paper:
  *
- * Used by `examples/adp_ycsb.cpp`; pinned by `examples/protocols/tests/active_disk_paxos_test.cpp`.
+ * - Each slot keeps only the latest value and its tag, not the whole list of operations. The tag stops a retried
+ *   write from being applied twice.
+ * - A random backoff, that grows with each abort, replaces the leader oracle.
+ * - A fast read, off by default in the atomic register, returns in one round trip when a majority agrees on one write
+ *   rank. The benchmark turns it on per run.
+ *
+ * Used in `examples/adp_ycsb.cpp`; tested in `examples/protocols/tests/active_disk_paxos_test.cpp`.
  */
 
 namespace active_disk_paxos {
@@ -520,6 +517,31 @@ inline constexpr std::chrono::microseconds DEFAULT_BACKOFF_CAP{2000};
 struct Backoff {
   std::chrono::microseconds base{DEFAULT_BACKOFF_BASE};  ///< the window of the first retry
   std::chrono::microseconds cap{DEFAULT_BACKOFF_CAP};    ///< the widest window
+
+  // The backoff variants, in the order we added them. ADP_BACKOFF sets them at run time (Change 2, in
+  // examples/adp_ycsb.cpp). With `reset_after`, `shrink` and `reset_abort_rate` at 0, the backoff is the original one.
+  //
+  // - The original fixed window: every operation starts at `base` and doubles its window on each abort, up to `cap`.
+  // - Change 3, `reset_after`: after this many aborts in one operation, its window drops back to `base`. Purpose:
+  //   stop an unlucky operation from waiting longer and longer.
+  // - Change 4, `shrink`: any value above 0 makes the register keep its window between operations. The window
+  //   doubles on each abort and loses 1/shrink of its size after an operation without one, so 1 resets it to
+  //   `base`. Purpose: a busy key keeps a wide window, and a quiet key returns to `base`.
+  // - Change 6, `reset_abort_rate`: only with `shrink` above 0. Above this running average of aborts per operation, an
+  //   operation without an abort resets the window to `base` instead of shrinking it. Purpose: stop a client that
+  //   aborts often from drifting up to `cap`.
+
+  // Change 3 of 7: the window resets after this many aborts. Used in back_off().
+  /// The number of aborts after which the window drops back to base; at 0, the window never drops it
+  std::uint64_t reset_after{0};
+
+  // Change 4 of 7: the adaptive backoff window. Used in back_off() and finish().
+  // The adaptive window: an operation without an abort takes 1/shrink off the window; 0 turns it off.
+  std::uint64_t shrink{0};
+
+  // Change 6 of 7: the reset switch of the adaptive window. Used in finish().
+  // The abort rate above which an operation without an abort resets the window to base; 0 turns it off.
+  double reset_abort_rate{0};
 };
 
 /** What a handle counted, over its life. */
@@ -676,15 +698,42 @@ class AtomicRegister {
     }
   }
 
-  /** An attempt aborted: retry after a random delay in a window that doubles per abort, up to the cap. */
+  /**
+   * After aborting, retry after a random delay in a window. The window doubles per abort, up to the cap. It
+   * starts from base for each operation or, with the adaptive window (shrink > 0), from the window the register kept.
+   */
   void back_off() {
     ++m_statistics.aborts;
-    // The window doubles per abort of this operation: base, 2 base, 4 base, ... until the cap stops it.
-    std::int64_t window = m_backoff.base.count();
-    for (std::uint64_t doubling = 0; doubling < m_attempt_in_operation && window < m_backoff.cap.count(); ++doubling) {
-      window *= 2;
+
+    std::int64_t window = 0;
+
+    // Change 4 of 7: the adaptive backoff window.
+    // With shrink above 0, each register keeps its window between operations, and finish() shrinks it after an
+    // operation without an abort. The purpose is that a busy key keeps a wide window, and a quiet key returns to base.
+    if (m_backoff.shrink > 0) {
+      // Wait within the kept window, then double it for the next abort, of this or a later operation.
+      window = m_window;
+
+      m_window = std::min<std::int64_t>(m_window * 2, m_backoff.cap.count());
+    } else {
+      // The fixed window: base, 2 base, 4 base, ... for each abort of this operation, until the cap stops it.
+      window = m_backoff.base.count();
+
+      for (std::uint64_t doubling = 0; doubling < m_attempt_in_operation && window < m_backoff.cap.count();
+           ++doubling) {
+        window *= 2;
+           }
+
+      window = std::min<std::int64_t>(window, m_backoff.cap.count());
+
+      // Change 3 of 7: reset_after.
+      // After X number of aborts in this operation, every further retry uses the first, smallest window.
+      // The idea is to stop an unlucky operation from waiting longer and longer.
+      if (m_backoff.reset_after > 0 && m_attempt_in_operation >= m_backoff.reset_after) {
+        window = m_backoff.base.count();
+      }
     }
-    window = std::min<std::int64_t>(window, m_backoff.cap.count());
+
     ++m_attempt_in_operation;
     const std::int64_t delay = std::uniform_int_distribution<std::int64_t>(0, window)(m_random);
     if (delay == 0) {
@@ -710,21 +759,48 @@ class AtomicRegister {
   /** The operation committed: end it, then hand its value to the callback, which may start the next one. */
   void finish() {
     assert(m_operation.has_value() && "a commit belongs to an operation");
+
     const bool was_write = m_operation->is_write();
     const T result = was_write ? m_written : m_operation->target().value;
+
     m_statistics.attempts += m_operation->attempts();
     m_statistics.refreshes += m_operation->refreshes();
+
     if (m_operation->fast()) {
       ++m_statistics.fast_reads;
     }
+
+    // Change 6 of 7: the reset switch of the adaptive window.
+    // Each register keeps a running average of its aborts per operation: each operation moves it 10 % toward its own
+    // count. Every operation updates it, aborted or not, so the average of a register that keeps losing rises.
+    m_abort_rate = 0.9 * m_abort_rate + 0.1 * static_cast<double>(m_attempt_in_operation);
+
+    // After an operation without an abort, the adaptive window comes down:
+    // - Change 6 of 7, the reset branch: above reset_abort_rate, the window resets to base. This is to stop a
+    //   register that aborts often from drifting up to the cap.
+    // - Change 4 of 7, the else branch: otherwise the window loses 1/shrink of its size, down to base.
+    if (m_backoff.shrink > 0 && m_attempt_in_operation == 0) {
+      if (m_backoff.reset_abort_rate > 0 && m_abort_rate > m_backoff.reset_abort_rate) {
+        m_window = m_backoff.base.count();
+      } else {
+        m_window = std::max<std::int64_t>(m_window - (m_window / static_cast<std::int64_t>(m_backoff.shrink)),
+                                          m_backoff.base.count());
+      }
+    }
+
     m_operation.reset();
     m_round.reset();
+
     ++m_statistics.operations;
+
     if (!was_write) {
       ++m_statistics.reads;
     }
+
     const Done on_done = std::move(m_on_done);
+
     m_on_done = nullptr;
+
     on_done(result);
   }
 
@@ -743,6 +819,12 @@ class AtomicRegister {
   Done m_on_done;
   T m_written{};
   std::uint64_t m_attempt_in_operation{0};
+
+  // Change 4 of 7: the adaptive backoff window.
+  std::int64_t m_window{m_backoff.base.count()};  ///< the adaptive window, kept from one operation to the next
+
+  // Change 6 of 7: the reset switch of the adaptive window.
+  double m_abort_rate{0};  ///< the running average of aborts per operation, compared with reset_abort_rate
   Statistics m_statistics;
 };
 
