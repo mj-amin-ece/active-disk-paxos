@@ -578,6 +578,54 @@ TEST(Loop, TheWaitModeFollowsTheMostDemandingArmedTimer) {
   automatic.stop();
 }
 
+// Change 7 of 7 (event-loop fix): the loop now counts its armed timers per policy instead of scanning them.
+// This test checks that the counts stay right. Arming a timer twice counts it once, stopping it twice removes it once,
+// and a timeout that fires removes itself.
+TEST(Loop, ReArmingAndStoppingTwiceKeepTheArmedCountsCorrect) {
+  // A loop with no backend, so only the armed timers decide how it waits.
+  runtime::Loop loop{nullptr};
+
+  // Arming twice counts once. The timer is armed when it is created, and each reset arms it again. An hour is long
+  // enough that it never fires during the test.
+  async::TimerHandle spinning = loop.timeout(1h, async::Policy::HIGH_THROUGHPUT, [] {});
+  spinning.reset();
+  spinning.reset();
+
+  EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::SPIN);
+
+  // One stop leaves no timer armed. If each arm had been counted, two would still be counted here.
+  spinning.stop();
+  EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::BLOCK) << "one stop undoes any number of arms";
+
+  // Stopping a stopped timer changes nothing.
+  // If it subtracted again, the count would wrap to a huge number and the mode would be SPIN.
+  spinning.stop();
+  EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::BLOCK) << "a second stop counts nothing out";
+
+  // A BALANCED cron alone makes the loop wait in the BALANCED mode.
+  async::TimerHandle balanced = loop.cron(1h, async::Policy::BALANCED, [] {});
+  EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::BALANCED) << "the cron is the only armed timer";
+
+  // When a timeout fires, it is disarmed and removed from the count.
+  // Its body sets `fired`, so the test can wait for it.
+  bool fired = false;
+  async::TimerHandle once = loop.timeout(1ms, async::Policy::HIGH_THROUGHPUT, [&] { fired = true; });
+
+  EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::SPIN);
+
+  // Run the loop, one iteration of at most 10 ms at a time, until the timeout fires.
+  while (!fired) {
+    (void) loop.step(10ms);
+  }
+
+  // Only the BALANCED cron is left armed.
+  EXPECT_FALSE(once.armed());
+  EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::BALANCED) << "a fired timeout is no longer armed";
+
+  // Leave no timer armed when the test ends.
+  balanced.stop();
+}
+
 TEST(Loop, AHandleUsedFromAnotherThreadPostsItsOperation) {
   runtime::Loop loop{nullptr};
   int fired = 0;

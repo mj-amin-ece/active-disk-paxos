@@ -46,18 +46,22 @@ std::int64_t to_ns(async::SteadyTime time) {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count();
 }
 
+// Change 7 of 7 (event-loop fix): rank now stands on its own, outside more_demanding, because the armed counts use
+// it as their index.
 /**
- * The more demanding of two policies: HIGH_THROUGHPUT over BALANCED over LOW_POWER. AUTO never reaches it: a timer's
- * policy is resolved when the timer is added, and the power level's AUTO is read as no floor.
+ * The rank of a policy, the more demanding the higher: HIGH_THROUGHPUT over BALANCED over LOW_POWER. AUTO never
+ * reaches it: a timer's policy is resolved when the timer is added, and the power level's AUTO is read as no floor.
  */
+std::size_t rank(async::Policy policy) {
+  switch (policy) {
+    case async::Policy::HIGH_THROUGHPUT: return 2;
+    case async::Policy::BALANCED: return 1;
+    default: return 0;
+  }
+}
+
+/** The more demanding of two policies, by their rank. */
 async::Policy more_demanding(async::Policy left, async::Policy right) {
-  const auto rank = [](async::Policy policy) {
-    switch (policy) {
-      case async::Policy::HIGH_THROUGHPUT: return 2;
-      case async::Policy::BALANCED: return 1;
-      default: return 0;
-    }
-  };
   return rank(left) >= rank(right) ? left : right;
 }
 
@@ -298,6 +302,8 @@ void Loop::arm_timer(detail::Timer &timer, std::uint32_t id, async::Duration aft
   timer.deadline = now + after;
   ++timer.arming;
   timer.armed_at_ns.store(to_ns(now), std::memory_order_release);
+  // Change 7 of 7 (event-loop fix): count the timer in first, while its flag still holds the old value.
+  count_armed(timer, true);
   timer.armed.store(true, std::memory_order_release);
   push_due(id);
   refresh_armed_policy();
@@ -317,6 +323,10 @@ void Loop::stop_timer(detail::Timer &timer, std::uint32_t id) {
     return;
   }
   ++timer.arming;  // its due node, if any, is stale from here
+
+  // Change 7 of 7 (event-loop fix): count the timer out before storing its flag.
+  count_armed(timer, false);
+
   timer.armed.store(false, std::memory_order_release);
   refresh_armed_policy();
 }
@@ -352,6 +362,8 @@ std::size_t Loop::run_due_timers() {
       ++timer.arming;
       push_due(due.id);
     } else {
+      // Change 7 of 7 (event-loop fix): a one-shot timer that fired is no longer armed, so count it out.
+      count_armed(timer, false);
       timer.armed.store(false, std::memory_order_release);
       refresh_armed_policy();
     }
@@ -383,13 +395,29 @@ std::optional<async::SteadyTime> Loop::nearest_deadline() const {
 }
 
 async::Policy Loop::armed_policy() const {
-  async::Policy most = async::Policy::LOW_POWER;
-  for (const detail::Timer &timer : m_timers) {
-    if (timer.armed.load(std::memory_order_acquire)) {
-      most = more_demanding(most, timer.policy);
-    }
+  // Change 7 of 7 (event-loop fix): read the policy from the counts, the most demanding first, instead of scanning
+  // m_timers. The cost no longer grows with the number of timers.
+  if (m_armed_count[rank(async::Policy::HIGH_THROUGHPUT)] > 0) {
+    return async::Policy::HIGH_THROUGHPUT;
   }
-  return most;
+  if (m_armed_count[rank(async::Policy::BALANCED)] > 0) {
+    return async::Policy::BALANCED;
+  }
+  return async::Policy::LOW_POWER;
+}
+
+// Change 7 of 7 (event-loop fix): the one place that updates the armed counts.
+/**
+ * Callers run this just before they store the new flag, and only the loop thread stores it, so the flag read here is
+ * still the old one. A timer is therefore counted only when its flag really changes.
+ * Re-arming an armed timer and stopping a stopped one leave the counts as they are.
+ */
+void Loop::count_armed(const detail::Timer &timer, bool armed) {
+  if (timer.armed.load(std::memory_order_relaxed) == armed) {
+    return;
+  }
+  std::uint32_t &count = m_armed_count[rank(timer.policy)];
+  count = armed ? count + 1 : count - 1;
 }
 
 void Loop::refresh_idle_policy() noexcept {

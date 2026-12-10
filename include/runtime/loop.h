@@ -7,6 +7,7 @@
 #include "system/cpu/isolation.h"
 #include "utils/policy.h"
 
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -244,8 +245,18 @@ class Loop {
    * that ran. */
   std::size_t run_due_timers();
 
-  /** The most demanding armed timer's policy; LOW_POWER when none. */
+  /** The most demanding armed timer's policy, read from the armed counts; LOW_POWER when none. */
   [[nodiscard]] async::Policy armed_policy() const;
+
+  // Change 7 of 7: the event-loop fix, counting the armed timers.
+  // Purpose: armed_policy() reads the policy from these counts instead of scanning every timer of the program.
+  /**
+   * Count `timer` in or out of `m_armed_count` when its armed flag changes, so re-arming an armed timer or stopping a
+   * stopped one counts nothing. Loop thread only.
+   * \param timer the entry, before its flag is stored
+   * \param armed the flag it is about to take
+   */
+  void count_armed(const detail::Timer &timer, bool armed);
 
   /** Deletes the posted tasks from `node` on without running them, and counts each in `dropped_posts()`. */
   void drop_posts(PostNode *node) noexcept;
@@ -313,6 +324,15 @@ class Loop {
   /** The armed timers' most demanding policy, refreshed when one is armed, stopped or fires: no scan on an iteration
    * (the spin's per-frame cost). */
   async::Policy m_armed_policy{async::Policy::LOW_POWER};
+
+  // Change 7 of 7: the event-loop fix, counting the armed timers.
+  // The loop reads the armed policy from these counts instead of scanning every timer in m_timers. Choosing
+  // how to wait then costs the same for any number of timers, and the ADP client adds one per register.
+  /**
+   * The armed timers of each policy, indexed by its rank: LOW_POWER, BALANCED, HIGH_THROUGHPUT. count_armed() keeps
+   * them up to date.
+   */
+  std::array<std::uint32_t, 3> m_armed_count{};
   std::deque<detail::Timer> m_timers;  ///< never relocates: a handle points at its entry
   std::priority_queue<Due, std::vector<Due>, std::greater<>> m_due;
 
