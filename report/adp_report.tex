@@ -125,13 +125,14 @@ and \code{analysis/\allowbreak{}adp/\allowbreak{}README.md}.}\label{tab:files}
 \toprule
 File & Lines & Role \\
 \midrule
-\code{examples/protocols/\allowbreak active\_disk\_paxos\_core.h} & 749 & The protocol: the ranked-register rules
+\code{examples/protocols/\allowbreak active\_disk\_paxos\_core.h} & 831 & The protocol: the ranked-register rules
   (\pfig{3}), the fault-tolerant ranked register (\pfig{4}), the atomic register (\pfig{2}), the fast read, the
-  asynchronous driver. \\
+  asynchronous driver, and three backoff variants that are off by default. \\
 \code{examples/protocols/tests/\allowbreak active\_disk\_paxos\_test.cpp} & 890 & 20 GoogleTest tests: the rules,
   hand-built schedules, a randomized linearizability check, the real driver on a single node. \\
-\code{examples/\allowbreak{}adp\_ycsb.cpp} & 610 & The benchmark program: members serve; clients run a closed loop with $N$
-  operations in flight and print one \code{ADP-RESULT} record. \\
+\code{examples/\allowbreak{}adp\_ycsb.cpp} & 656 & The benchmark program: members serve; clients run a closed loop with $N$
+  operations in flight and print one \code{ADP-RESULT} record. Busy polling (\code{ADP\_SPIN}) and the backoff
+  (\code{ADP\_BACKOFF}) can be set at run time; both are off by default. \\
 \code{ansible/commpass/\allowbreak adp\_ycsb.yaml} & 360 & The play: one load point on a CloudLab experiment
   (\code{just adp-ycsb}), with its processes pinned to a core on request. \\
 \code{analysis/\allowbreak{}adp/\allowbreak{}campaign.py} & 597 & The grid of the project (270 runs per testbed, 360 with InfiniBand),
