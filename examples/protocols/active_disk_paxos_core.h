@@ -722,7 +722,7 @@ class AtomicRegister {
       for (std::uint64_t doubling = 0; doubling < m_attempt_in_operation && window < m_backoff.cap.count();
            ++doubling) {
         window *= 2;
-           }
+      }
 
       window = std::min<std::int64_t>(window, m_backoff.cap.count());
 
