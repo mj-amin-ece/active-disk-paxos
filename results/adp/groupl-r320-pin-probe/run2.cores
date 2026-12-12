@@ -1,7 +1,7 @@
-18:07:48 client 
-18:07:48 server 
-18:07:52 server 
-18:07:52 client 
+18:07:48 client
+18:07:48 server
+18:07:52 server
+18:07:52 client
 18:07:56 client  21923 10 0.0;
 18:07:56 server  35814 14 2.8;
 18:07:59 server  35814 6 61.4;
@@ -10,5 +10,5 @@
 18:08:04 client  21923 10 0.0;
 18:08:07 client  21923 10 0.0;
 18:08:07 server  35814 6 84.0;
-18:08:11 client 
-18:08:11 server 
+18:08:11 client
+18:08:11 server
