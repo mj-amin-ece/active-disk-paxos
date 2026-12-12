@@ -61,6 +61,9 @@ class Loop {
   /** Frames per iteration: a due timer waits for at most one batch. */
   static constexpr std::size_t MAX_POLL = 8;
 
+  /** The wait policies a timer resolves to, one armed count each: LOW_POWER, BALANCED, HIGH_THROUGHPUT. */
+  static constexpr std::size_t RESOLVED_POLICIES = 3;
+
   /**
    * The default grace of a `Policy::BALANCED` backend: after an event the loop keeps polling this long before it
    * blocks. The next message of a request-reply exchange is then caught by a poll, not by a wake-up. The value is
@@ -332,7 +335,7 @@ class Loop {
    * The armed timers of each policy, indexed by its rank: LOW_POWER, BALANCED, HIGH_THROUGHPUT. count_armed() keeps
    * them up to date.
    */
-  std::array<std::uint32_t, 3> m_armed_count{};
+  std::array<std::uint32_t, RESOLVED_POLICIES> m_armed_count{};
   std::deque<detail::Timer> m_timers;  ///< never relocates: a handle points at its entry
   std::priority_queue<Due, std::vector<Due>, std::greater<>> m_due;
 

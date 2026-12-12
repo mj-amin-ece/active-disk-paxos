@@ -609,7 +609,7 @@ TEST(Loop, ReArmingAndStoppingTwiceKeepTheArmedCountsCorrect) {
   // When a timeout fires, it is disarmed and removed from the count.
   // Its body sets `fired`, so the test can wait for it.
   bool fired = false;
-  async::TimerHandle once = loop.timeout(1ms, async::Policy::HIGH_THROUGHPUT, [&] { fired = true; });
+  const async::TimerHandle once = loop.timeout(1ms, async::Policy::HIGH_THROUGHPUT, [&] { fired = true; });
 
   EXPECT_EQ(loop.wait_mode(), runtime::WaitMode::SPIN);
 

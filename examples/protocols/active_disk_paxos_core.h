@@ -513,6 +513,12 @@ inline constexpr std::chrono::microseconds DEFAULT_BACKOFF_BASE{20};
 /** The widest window of a retry, whatever the aborts of the operation. */
 inline constexpr std::chrono::microseconds DEFAULT_BACKOFF_CAP{2000};
 
+/** The share of its running average of aborts per operation that a register keeps after each operation. */
+inline constexpr double ABORT_RATE_KEPT{0.9};
+
+/** The share that each operation's own abort count takes in that running average. */
+inline constexpr double ABORT_RATE_STEP{0.1};
+
 /** The backoff after an aborted attempt: the paper's leader oracle, approximated by spreading the retries apart. */
 struct Backoff {
   std::chrono::microseconds base{DEFAULT_BACKOFF_BASE};  ///< the window of the first retry
@@ -773,7 +779,7 @@ class AtomicRegister {
     // Change 6 of 7: the reset switch of the adaptive window.
     // Each register keeps a running average of its aborts per operation: each operation moves it 10 % toward its own
     // count. Every operation updates it, aborted or not, so the average of a register that keeps losing rises.
-    m_abort_rate = 0.9 * m_abort_rate + 0.1 * static_cast<double>(m_attempt_in_operation);
+    m_abort_rate = (ABORT_RATE_KEPT * m_abort_rate) + (ABORT_RATE_STEP * static_cast<double>(m_attempt_in_operation));
 
     // After an operation without an abort, the adaptive window comes down:
     // - Change 6 of 7, the reset branch: above reset_abort_rate, the window resets to base. This is to stop a
