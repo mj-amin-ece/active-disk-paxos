@@ -30,6 +30,7 @@ Loop
 ├─ m_timers           deque<Timer>: one entry per cron or timeout; it never relocates (a handle points at its entry)
 ├─ m_due              min-heap of Due{deadline, id, arming}: the earlier deadline first, the lower id among equals
 ├─ m_armed_policy     the most demanding armed timer's policy, cached
+├─ m_armed_count      the armed timers of each policy (LOW_POWER, BALANCED, HIGH_THROUGHPUT), counted at arm, stop and fire
 ├─ m_posts            the posted tasks: an intrusive stack pushed by any thread with a CAS, taken whole by the loop
 ├─ m_dropped_posts    the posted tasks that never ran
 ├─ m_wake_fd          an eventfd: stop() and a post from another thread write it; the block waits on it
@@ -49,7 +50,10 @@ Timer   period · periodic · policy · body · deadline (loop thread only) · a
 The block waits on two descriptors: the wake descriptor and the backend's
 readiness descriptor. The arming counter is what makes a stale due node
 harmless (below). The cached armed policy is refreshed when a timer is
-armed, stopped, or a timeout fires, so an iteration scans nothing.
+armed, stopped, or a timeout fires, so an iteration scans nothing. The refresh
+reads the three armed counts, not the timers. A timer is counted in or out only
+when its armed flag changes, so choosing the wait costs the same for any number
+of timers.
 
 ## One iteration
 
@@ -265,6 +269,7 @@ wake descriptor; there is no thread to join.
 - `AUTO` resolved by the interval: `tests/unit/utils/policy_test.cpp`
   (`AutoResolvesByInterval`).
 - The wait: `TheWaitModeFollowsTheMostDemandingArmedTimer`,
+  `ReArmingAndStoppingTwiceKeepTheArmedCountsCorrect`,
   `ABalancedTimerBlocksThreeQuartersThenSpinsToItsDeadline`,
   `ABalancedBackendKeepsPollingForAGraceAfterAnEvent`, `AZeroGraceBlocksAtOnce`,
   `ThePowerLevelFloorsTheWaitMode` (the same file).
