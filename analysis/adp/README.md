@@ -32,6 +32,10 @@ latency-throughput curves of the Active Disk Paxos register on CloudLab's xl170 
 - 1024 registers drawn uniformly, a 16-byte value, 50 000 measured operations per client after 5 000 of warm-up and
   at least 3 s of load. A client keeps its load on after its window until the play reaps it.
 
+Two environment variables of `adp_ycsb` change a run. Both are off by default, as in the campaign. `ADP_SPIN` raises
+every wait policy to busy polling. `ADP_BACKOFF=<base_us>,<cap_us>[,<reset_after>[,<shrink>[,<reset_abort_rate>]]]`
+sets the backoff of every register. Without it, the window starts at 20 µs and doubles per abort up to 2 ms.
+
 `python3 analysis/adp/campaign.py points` prints the 270 runs of a preset (360 with `--ipoib`).
 
 ## On CloudLab
@@ -148,7 +152,8 @@ backends end to end; they measure no backend.
 
 ## The report
 
-[`report/`](../../report/) holds the report of the project. `report/make_tables.py <csv> ...` writes its tables
+[`report/short/`](../../report/short/) holds the 5-page report of the project (`make -C report/short`).
+[`report/`](../../report/) holds the extended report. `report/make_tables.py <csv> ...` writes its tables
 under `report/generated/` and its figures under `report/figures/`. It also reads the outputs of the three scripts
 above, saved as `report/generated/local-{abd-comparison,contention,ablation}.txt`. `make -C report` builds the PDF.
 A CloudLab figure the campaign has not produced yet shows as a pending box.
