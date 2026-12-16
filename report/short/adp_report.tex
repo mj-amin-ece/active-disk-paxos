@@ -183,9 +183,10 @@ majority of replies show the same $\wR$, it returns after one round, otherwise i
   \centering
   \includegraphics[width=\textwidth]{figures/grid.pdf}
   \caption{All configurations with the ranked read, the xl170 (left) and the r320 (right): median (solid) and p99
-  (dashed) latency versus throughput, plotted on logarithmic axes, mean of three runs (five for UDP and AF\_XDP on the
-  r320). Rows represent workloads and columns indicate replica counts. Load grows along each curve; the ringed
-  point is its peak, labelled clients\,$\times\,N$ (operations in flight each), past which the curve bends leftward.}
+  (dashed) latency versus throughput, plotted on logarithmic axes. Rows represent workloads and columns indicate
+  replica counts. Load grows along each curve; the ringed point is its peak, past which the curve bends leftward. The
+  peaks match \cref{tab:peak}, except four of UDP and AF\_XDP on the r320, up to 3.5\,\% higher, probably because
+  these curves predate the table's last runs.}
   \label{fig:grid}
 \end{figure*}
 
