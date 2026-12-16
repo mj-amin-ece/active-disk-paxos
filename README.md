@@ -57,7 +57,7 @@ curves of UDP.
 | The benchmark program: a closed loop with N operations in flight | `examples/adp_ycsb.cpp` |
 | One load point on CloudLab, and the whole campaign | `ansible/commpass/adp_ycsb.yaml`, `analysis/adp/` |
 | The measured data of the November campaign | `results/adp/` |
-| The 5-page report | `report/short/` |
+| The 5-page report | `report/short/adp_report.pdf` |
 | The extended report | `report/adp_report.pdf` |
 | The final presentation | `report/slides/ADP_commpass_presentation.pdf` |
 | The bonus: Disk Paxos on the same register API | `examples/protocols/disk_paxos_core.h`, `analysis/dp/` |
