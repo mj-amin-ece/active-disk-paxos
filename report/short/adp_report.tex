@@ -32,7 +32,6 @@
 
 \title{Implementation and Benchmarking of Active Disk Paxos on commpass}
 \subtitle{Distributed Systems 26/27, project report of group L}
-\subtitle{\textcolor{red}{\textbf{\underline{WiP Draft Version}}}}
 
 \author{Mohammad Javad Amin, Leandro De La Cruz, Pedro Galveias, Andrea Gatta, and Leonardo Vurchio}
 \email{{mohammad.javad.amin, leandro.de.la.cruz, pedro.galveias, andrea.gatta, leonardo.vurchio}@usi.ch}
@@ -44,7 +43,7 @@
 \renewcommand{\shortauthors}{Amin, De La Cruz, Galveias, Gatta and Vurchio}
 
 \begin{abstract}
-\authorcomment{The abstract maybe should reference specific optimisations to provide a clearer overview of the contributions? WiP}
+
 Active Disk Paxos (ADP) is implemented as a linearisable register on commpass, a C++ framework whose API lets a
 client only read, write, or compare-and-swap (CAS) a replica's slot. The active disk is emulated with CAS rounds, the
 protocol's unbounded history and leader are replaced with a (tag, value) pair and randomised backoff, and four rules
@@ -59,6 +58,7 @@ clients fair. CAS is sufficient to emulate an active disk safely, at the cost of
 
 %=====================================================================================================================
 \section{Introduction}
+
 A consensus-based register is built on commpass and benchmarked on two CloudLab testbeds, three backends, 1, 3, and 5
 replicas, and three workloads. The implementation follows Active Disk Paxos (ADP)~\cite{cm05}, which assumes active
 disks that run a small read-modify-write atomically (\S\ref{sec:adp}). commpass offers none: a replica only executes a
@@ -67,7 +67,7 @@ emulation of the active disk with CAS rounds (\S\ref{sec:design}); (ii) a fixed-
 the protocol's growing history; (iii) rules that avoid most unnecessary aborts, and a one-round fast read; (iv) tests
 against random adversarial schedules and injected bugs (\S\ref{sec:verif}); (v) benchmarks on two clusters
 (\S\ref{sec:results}); and (vi) a fix to commpass's event loop, whose cost grew with the number of registers
-(\S\ref{sec:future}).
+(\S\ref{sec:ablation}).
 
 \paragraph{Related work.} ABD~\cite{abd95} builds an atomic register without consensus, so ADP does more than such a
 register needs and pays a ranked phase on every read. Electrode~\cite{electrode} runs parts of Paxos-style protocols in
@@ -81,7 +81,7 @@ Paxos~\cite{lamport98} solves consensus with numbered ballots and majority quoru
 a value may already be chosen, adopts it if so, and then asks a majority to accept. Any two majorities share a
 replica, so a chosen value is never lost (safety), but progress (liveness) needs a leader, a single proposer without
 competition. Disk Paxos~\cite{gl03} runs Paxos over passive disks that hold one block per process; ADP~\cite{cm05}
-assumes active disks, so each disk holds one constant-size object and the number of clients is unbounded.
+assumes active disks, so each disk holds one small read-modify-write object and the number of clients is unbounded.
 
 \paragraph{Ranked register.} ADP builds consensus from a \emph{ranked register}: \code{rr-read}($r$) sees every
 write committed with a lower rank, and \code{rr-write}($r,v$) aborts only if a higher rank was already used. Each
@@ -93,7 +93,7 @@ $\pi$ back with an rr-write of the same rank.
 
 \subsection{commpass}
 \label{sec:commpass}
-\authorcomment{This section should be reviewed for clarity and completeness.}
+
 commpass~\cite{fontana} is a C++23 framework for coordination protocols over kernel-bypass networking. Its
 shared-memory API gives each replica one slot per register, with no consistency among replicas, on which a client runs
 \code{read}, \code{write}, or \code{cas}. A \emph{batch} sends at most one primitive to each replica and completes at
@@ -108,7 +108,9 @@ one-sided plane, where the NIC runs the CAS without the replica's CPU, serves on
 %=====================================================================================================================
 \section{Design}
 \label{sec:design}
-\paragraph{Slot and emulation.} A slot stores the disk state $x$ and a tag,
+\subsection{Slot and emulation.}
+
+A slot stores the disk state $x$ and a tag,
 $\langle\rR,\wR,\mathit{tag},\mathit{value}\rangle$: 40 bytes with a 16-byte value. Ranks and tags are 48-bit counters
 above a 16-bit writer ID, so they are unique. The replica only compares and swaps bytes; all ADP logic runs on the
 client, which keeps a copy of the last slot from each replica. A disk operation $f$ runs as \code{cas(expected,
@@ -139,49 +141,61 @@ current, so the CAS installs the new one. (b) Another client raised $\rR$ to 9: 
 \label{fig:cas}
 \end{figure}
 
-\paragraph{Quorum rounds.} An operation has two phases, an rr-read and an rr-write, each run in \emph{rounds}. A round
+\subsection{Quorum rounds.}
+
+An operation has two phases, an rr-read and an rr-write, each run in \emph{rounds}. A round
 is one batch: a CAS to every replica that has not yet answered the phase, waiting only for a majority. Without
 contention, an operation takes two rounds. Under contention, slots change between rounds and a phase may need more. If
 the rr-read returns a rank higher than the client's own, the rr-write would be refused, so the client aborts at once
 and retries with a higher rank, like a Paxos proposer meeting a higher ballot; an abort writes nothing, so this is safe.
 
-\paragraph{Safety: a bounded history.} Without the paper's history $\pi$, a retried write cannot tell whether it
+\subsection{Safety: a bounded history.}
+
+Without the paper's history $\pi$, a retried write cannot tell whether it
 already took effect: a write of $v_1$ reaches a minority and aborts, a reader returns $v_1$, a write commits $v_2$,
 and the retry reinstates $v_1$, so readers see $v_1$, $v_2$, $v_1$. Each value is therefore stored with a tag: a write
 picks its tag once, above any tag it has seen, keeps it on retry, and a value is replaced only by a higher tag. The
 tags order all writes and each read follows the write whose value it returns, so the register is
 linearisable~\cite{linearizability} with a fixed amount of memory per replica.
 
-\paragraph{Liveness: random backoff.} Two clients may abort each other indefinitely, since each new rank invalidates
+\subsection{Liveness: random backoff.}
+
+Two clients may abort each other indefinitely, since each new rank invalidates
 the other's attempt. Without a leader, a client waits a random delay after an abort, from a window that starts at
 20\us{} and doubles per abort up to 2\,ms, and retries one rank above the highest it has used or seen.
 
-\paragraph{Optimisations.} Four rules beyond the paper reduce aborts and rounds. \emph{Refresh:} if every higher rank
+\subsection{Optimisations.}
+
+Four rules beyond the paper reduce aborts and rounds.
+\emph{Refresh:} if every higher rank
 belongs to a finished operation ($\rR=\wR$), the rank was only outdated, so the attempt restarts at once (up to 4
-times). \emph{Catch-up:} a client picks its rank before its
+times).
+\emph{Catch-up:} a client picks its rank before its
 backoff, so a competitor that kept the key busy meanwhile leaves that rank too low, and the client would back off
 again; instead, the first such abort after a backoff restarts at once, two ranks above the highest seen, past the
-competitor's next rank (\S\ref{sec:ablation}). \emph{Landing prediction:} the slowest replica's reply is never awaited, so the client assumes
-its CAS landed and uses that slot as the next expected value (\cref{tab:ablation}). \emph{Fast read} (our addition): a read first sends \code{cas(expected, expected)} to a majority; if all
-replies show the same $\wR$, it returns after one round, otherwise it runs the ranked read.
+competitor's next rank (\S\ref{sec:ablation}).
+\emph{Landing prediction:} the replies beyond the majority are never awaited, so the client assumes those CASes landed and uses those slots as the next expected values (\cref{tab:ablation}).
+\emph{Fast read} (our addition): a read first sends \code{cas(expected, expected)} to every replica; if the first
+majority of replies show the same $\wR$, it returns after one round, otherwise it runs the ranked read.
 
 %=====================================================================================================================
 \begin{figure*}[t]
   \centering
-  \includegraphics[width=\textwidth]{figures/grid-xl170.pdf}
-  \caption{xl170, all configurations with the ranked read: median (solid) and p99 (dashed) latency versus throughput,
-  plotted on logarithmic axes, mean of three runs. Rows represent workloads and columns indicate replica counts. A
-  curve that bends leftward indicates that saturation has been reached.}
-  \label{fig:xl170}
+  \includegraphics[width=\textwidth]{figures/grid.pdf}
+  \caption{All configurations with the ranked read, the xl170 (left) and the r320 (right): median (solid) and p99
+  (dashed) latency versus throughput, plotted on logarithmic axes, mean of three runs (five for UDP and AF\_XDP on the
+  r320). Rows represent workloads and columns indicate replica counts. Load grows along each curve; the ringed
+  point is its peak, labelled clients\,$\times\,N$ (operations in flight each), past which the curve bends leftward.}
+  \label{fig:grid}
 \end{figure*}
 
 \section{Verification}
 \label{sec:verif}
-\authorcomment{Review this section for verification.}
+
 The 831-line protocol core is tested against in-memory replicas: 20 tests, with hand-built schedules (the
 $v_1,v_2,v_1$ anomaly, refresh, catch-up, landing prediction) and 450 random adversarial schedules (1, 3, and 5
 replicas, random delivery order, late and dropped requests), each checked for linearisability~\cite{linearizability}.
-A sweep of 180\,000 schedules with 2 to 6 clients found no violation. Of 19 injected bugs (8 in safety, 11 in the
+A sweep of 180\,000 schedules with 2, 4, and 6 clients found no violation. Of 19 injected bugs (8 in safety, 11 in the
 liveness and optimisation rules), each failed at least one test, and the randomised checker alone caught all 8 safety
 bugs. The tests also pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 
@@ -189,31 +203,31 @@ bugs. The tests also pass under AddressSanitizer and UndefinedBehaviorSanitizer.
 \section{Experimental setup}
 \label{sec:setup}
 
-To test and benchmark out ADP implementation, we used 2 CloudLab clusters, each comprised of 7 nodes, that run Ubuntu 24.04, kernel 7.0, and the code was compiled with \code{g++-13} with the optimisation flag \code{-O3}: \textbf{xl170} (Xeon
+To test and benchmark our ADP implementation, we used two CloudLab clusters of seven nodes each, that run Ubuntu 24.04, kernel 7.0, and the code was compiled with \code{g++-13} with the optimisation flag \code{-O3}: \textbf{xl170} (Xeon
 E5-2640\,v4, 10 cores, ConnectX-4~Lx at 25\,GbE) and \textbf{r320} (Xeon E5-2450, 8 cores, ConnectX-3 at 10\,GbE plus
 InfiniBand). The first $n\in\{1,3,5\}$ nodes are replicas and the others host one client each. Clients pick among
 1024 registers uniformly (16-byte values) and run YCSB~\cite{ycsb} workload C (100\,\% reads), workload A (50\,\%
 reads, the \emph{mix}), or 100\,\% writes. Each curve raises a closed-loop load: one client with $N=1$ to 16
 operations in flight, then 2 to $7-n$ clients at $N=16$, then all clients at $N=32$ and 64. Each client warms up for
 5\,000 operations and at least 3\,s, measures 50\,000, and keeps sending until all clients finish. Each point ran three
-times; means are reported with 95\,\% confidence intervals. The nodes use the repository's tuning (no interrupt
-coalescing, one NIC queue with its interrupts on core 0, the performance governor, a 3000-byte MTU), and every process
-is pinned to core 2; this cut the xl170's unloaded latency on UDP and AF\_XDP from 67 and 79 to 42\us. Code, scripts, and results are under \code{analysis/adp} and \code{results/adp}.
+times (five for UDP and AF\_XDP on the r320); means are reported with 95\,\% confidence intervals. The nodes use the repository's tuning (no interrupt
+coalescing, one NIC queue with its interrupts on core 0, the performance governor, a 3000-byte MTU), and every process is pinned to core 2, ensuring it does not share core 0 with NIC interrupts and that the scheduler never moves it between cores; this cut the xl170's unloaded latency on UDP and AF\_XDP from 67 and 79 to 42--43\us. Every backend uses its default wait policy (\cref{sec:unloaded} explains why).
+
 
 %=====================================================================================================================
 \section{Results}
 \label{sec:results}
-\authorcomment{Data points are under review and will be added.}
-
 
 \subsection{Unloaded latency}
+\label{sec:unloaded}
+
 In \cref{tab:unloaded}, RDMA is 3 to 4.4 times faster than UDP: its NIC moves data between user-space buffers and both
 ends poll, while each UDP message crosses the kernel's network stack at both ends. InfiniBand is about 3\us{} faster
-than RoCE. Latency barely grows with $n$, as a round waits only for the fastest majority, and the fast read halves a
-read. An idle AF\_XDP process sleeps until a frame arrives, so each operation pays a wake-up: it is no faster than UDP
-on the xl170 and reaches 92--116\us{} in copy mode on the r320. Polling halves this (103 to 46\us{} at $n=3$), but the gain is gone
-from four operations in flight onward, and under load polling cuts throughput by a third on AF\_XDP and by half on
-UDP ($4\times32$), so all backends keep their default wait policy.
+than RoCE. Latency barely grows with $n$, as a round waits only for the fastest majority. The fast read halves a read's
+latency, since it takes one round instead of two. An idle AF\_XDP process sleeps until a frame arrives, so each
+operation pays a wake-up: it is no faster than UDP on the xl170 and reaches 92--116\us{} in copy mode on the r320.
+Polling halves this (103 to 46\us{} at $n=3$), but the gain is gone from four operations in flight onward, and under
+load ($4\times32$) polling cuts throughput by a third on AF\_XDP and by half on UDP.
 
 \begin{table}[t]
 \centering\footnotesize\setlength{\tabcolsep}{3.5pt}
@@ -262,26 +276,25 @@ r320). 95\,\% CIs: $\pm$2\,\% for AF\_XDP and RDMA on the xl170, up to $\pm$28\,
 \end{table}
 
 \subsection{Latency versus throughput}
-In \cref{fig:xl170}, each curve stays flat, with a p99 within about twice the median, until it saturates;
+
+In \cref{fig:grid}, each curve stays flat, with a p99 within about twice the median, until it saturates;
 \cref{tab:peak} gives the peaks. Under load, the kernel limits UDP: the mix peaks 5.4 to 6.5 times higher on AF\_XDP,
 at 83--94\,\% of RDMA, as AF\_XDP's rings, shared with the driver, bypass the network stack, and a busy process
-rarely finds its ring empty, so it rarely sleeps. A UDP client even slows from $N=8$ to $N=16$ (45 to 23\kops) without drops; it is hypothesised
-that discarding the replies beyond the majority costs kernel time. More replicas add fault tolerance, not capacity,
-since every replica processes every request (RDMA: 753, 575, and 220\kops{} at $n=1,3,5$). With the ranked read, the three workloads peak within 3\,\%; the fast
+rarely finds its ring empty, so it rarely sleeps. A UDP client even slows from $N=8$ to $N=16$ (45 to 23\kops); we hypothesise that each reply beyond the majority still crosses the kernel before it is ignored. More replicas add fault tolerance, not capacity,
+since every replica processes every request (RDMA: 753, 575, and 220\kops{} at $n=1,3,5$). With the ranked read, the three workloads peak within 3\,\% on the xl170; the fast
 read reaches 1.6--1.7\,Mops/s for reads at $n=3$, 1.5 times the ranked throughput for the mix, and 1.42 and
-1.56\,Mops/s on RDMA for 90 and 95\,\% reads (YCSB B, $4\times16$). Values of 488 bytes, the slot limit, add about
+1.56\,Mops/s on RDMA for 90\,\% and 95\,\% reads (the latter YCSB B, $4\times16$). Values of 488 bytes, the slot limit, add about
 5\us{} unloaded and cost 37--40\,\% of the throughput at $4\times16$ on AF\_XDP and RDMA, and nothing on UDP. Even with uniform
 keys, an operation takes 2.8--3.6 rounds at the peak instead of 2, mostly because a stale cached slot fails the first
-CAS: a cost of the emulation. In \cref{fig:rounds}, the latency under load climbs in steps of one round, and only
-about a fifth of the operations finish in two rounds; most need three or four. On the r320, RDMA keeps 74--87\,\% of the xl170's peak, UDP 47--83\,\%, and AF\_XDP in
+CAS, a cost of the emulation. In \cref{fig:rounds}, the latency under load climbs in steps of one round, and only
+about a fifth of the operations finish in two rounds; most need three or four. On the r320 (right of \cref{fig:grid}), RDMA keeps 74--87\,\% of the xl170's peak, UDP 47--83\,\%, and AF\_XDP in
 copy mode 12--23\,\%; InfiniBand and RoCE peak alike, so the CPU, not the link, is the limit.
 
 \begin{figure}[t]
 \centering
 \includegraphics[width=\columnwidth]{figures/rounds-xl170.pdf}
-\caption{Latency CDF under load (xl170, $n=3$, 4 clients with 16 operations in flight each, 3 runs pooled). The
-dotted lines are multiples of one round, the median latency of the fast read.}
-\label{fig:rounds}
+\caption{Latency CDF under load (xl170, $n=3$, 4 clients with 16 operations in flight each, 3 runs combined). The
+grey vertical lines mark 1 to 4 rounds, one round being the median latency of the fast read.}\label{fig:rounds}
 \end{figure}
 
 \subsection{Comparison with ABD and the one-sided plane}
@@ -308,15 +321,21 @@ runs.}
 \label{tab:abd}
 \end{table}
 
-\subsection{The optimisation rules}
+\subsection{Optimisations}
 \label{sec:ablation}
 \Cref{tab:ablation} removes each rule of \S\ref{sec:design} in turn. Without landing prediction, one client with 16
 operations in flight needs up to 3.23 rounds per operation instead of 2.00, which costs 31\,\% of AF\_XDP's throughput
-and 11\,\% of RDMA's. Without refresh, the aborts under load rise from 0.03--0.06 to 0.32--0.34 per operation; the
-backoffs they add are hidden by 64 operations in flight, so throughput is unchanged at this load. Catch-up has no
+and 11\,\% of RDMA's. Without refresh, the aborts under load rise from 0.03--0.06 to 0.32--0.34 per operation; with 64
+operations in flight, other operations proceed while one backs off, so throughput is unchanged at this load.
+Catch-up has no
 effect here, as it only acts on a key that a competitor keeps busy: with two clients on 8 or 64 hot keys, it cuts
 the longest operation from up to 21\,s to at most 0.11\,s on AF\_XDP and RDMA (6.2 to 2.6\,s on UDP), at a cost of
 7--45\,\% of the throughput.
+
+\emph{The event loop.} To decide how to wait, commpass's loop scanned every register's timer on each timer operation:
+13--36\,\% of a client's cycles at 1024 keys, up to 67\,\% at 4096. Our fix removes this scan by
+counting armed timers per wait policy, so with 4 clients at $N=32$ RDMA rose from 259 to 519\kops{} at 1024 keys and
+from 38 to 540\kops{} at 4096.
 
 \begin{table}[t]
 \centering\footnotesize\setlength{\tabcolsep}{2.2pt}
@@ -339,19 +358,23 @@ no landing prediction & 2.05 & 27 & 0.04 & 3.23 & 143 & 0.16 & 2.38 & 197 & 0.07
 
 \subsection{Contention and backoff}
 \label{sec:contention}
+
 With 64 hot keys (\cref{tab:backoff}), the default window aborts 1.14 (RDMA) and 1.36 (AF\_XDP) times per operation,
 so throughput falls as load grows (RDMA: 563\kops{} at $N=4$, 275 at $N=32$). A wider fixed window cuts these aborts
 nearly fourfold and nearly doubles AF\_XDP and RDMA. An \emph{adaptive} window, kept per key, doubles after each abort
 and shrinks by a factor of $1-1/s$ after an operation without one. It is faster still ($s=4$: RDMA 594\kops) but can
-starve clients: on AF\_XDP with $s=4$, two clients finish within 1\,s and two need about 25\,s. With $a$ aborts per
-operation, the window grows when $a\ln 2>(1-a)\ln\frac{s}{s-1}$, above $a^*\approx0.29$ for $s=4$. In
-\cref{fig:drift}, every client beyond $a^*$ starves for $s=4$, 8, and 16, at under 2\kops{} (for $s=2$, slightly
-below it), as its window climbs to the cap: the \emph{capture effect} of Ethernet's backoff.
-\emph{Resetting} the window after every operation without an abort ($s=1$) removes this drift: it is fair on all
-backends (0.76--0.91), and AF\_XDP beats $s=4$ (427 against 336\kops). On 1024 Zipfian keys at $N=64$, the reset beats the default by
-1.25--1.4 times and keeps all backends fair (0.85--0.95), while $s=4$ is faster but starves UDP (0.53). On the r320,
-RDMA over RoCE and InfiniBand behaves alike: the wider window doubles throughput (194 to 371\kops) and $s=4$ stays
-fair (0.93). The reset is therefore recommended for contended keys.
+starve clients: on AF\_XDP with $s=4$, two clients finish within 1\,s and two need about 25\,s. If a fraction $a$ of
+operations aborts, each abort doubles the window and each other operation shrinks it by $1-1/s$, so on a log scale the
+window grows on average when $a\ln 2>(1-a)\ln\frac{s}{s-1}$, i.e.\ above $a^*\approx0.29$ for $s=4$ (0.5 for $s=2$).
+Every client whose abort rate exceeds its $a^*$ starves for $s=4$, 8, and 16, at under 2\kops{} (for $s=2$, from
+slightly below $a^*$), as its window climbs to the cap: the \emph{capture effect} of Ethernet's backoff.
+\emph{Resetting} the window after every operation without an abort ($s=1$, where $a^*=1$) removes this drift: it is
+fair on all backends (0.76--0.91), and AF\_XDP beats $s=4$ (427 against 336\kops). We also tried resetting the window only while the key's average aborts per operation exceed a
+threshold, and shrinking it otherwise ($s=4$): with thresholds of 0.15--0.25 it matches the plain reset (AF\_XDP
+425--429, RDMA 469--473\kops, fair 0.73--0.91), so it adds nothing. On 1024 Zipfian keys at $N=64$, the
+reset beats the default by 1.25--1.4 times and keeps all backends fair (0.85--0.95), while $s=4$ is faster but starves
+UDP (0.53). On the r320, RDMA over RoCE and InfiniBand behaves alike: the wider window doubles throughput (194 to
+371\kops) and $s=4$ stays fair (0.93). The reset is therefore recommended for contended keys.
 
 \begin{table}[t]
 \centering\footnotesize\setlength{\tabcolsep}{3pt}
@@ -376,14 +399,6 @@ fast read, reset          & 92 & 0.93 & 569 & 0.91 & 587 & 0.94 \\
 \label{tab:backoff}
 \end{table}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=\columnwidth]{figures/drift-xl170.pdf}
-\caption{Each client's throughput against its abort rate on 64 hot keys with the adaptive window (xl170, $n=3$, 4
-clients at $N=32$, the mix, 3 runs). The dashed line is the abort rate $a^*$ above which the window grows on
-average.}
-\label{fig:drift}
-\end{figure}
 
 \subsection{Failures}
 \label{sec:failures}
@@ -396,27 +411,19 @@ remained, and the client stopped with an error after about 1\,s instead of hangi
 \label{sec:future}
 
 
-\inlinecomment{Section is WiP}
-
-emph{One-sided RDMA} would make the NIC the active disk, by packing the slot into 64 bits or swapping a pointer to
-the value. On ABD, it cuts latency 1.4 times and, with 28 clients, triples throughput (4.2 against 1.35\,Mops/s); the gain falls to 2.5 times on 4 keys and 1.1 times on a single hot key.
-Each design needs a new safety argument: wrap-around of packed ranks, ABA on reused pointers, and reclamation of old
-values. \emph{A stable leader} per key, as in Multi-Paxos~\cite{lamport98}, would remove conflicts and skip the
-rr-read; the one-round fast read suggests the gain (2.9--3.3 times the ranked mix, \cref{tab:peak}).
-
-\emph{The event loop.} With 4 clients at $N=32$, RDMA first reached 259\kops{} at 1024 keys but 38 at 4096. To choose
-how to wait, commpass's loop scanned every timer on each timer operation, one timer per register: 13--36\,\% of a
-client's cycles at 1024 keys and up to two thirds at 4096. Counting armed timers per wait policy instead gives 519 and 540\kops.
+\subsection{One-sided RDMA.} With \emph{one-sided} RDMA, the client's NIC runs the CAS in the replica's memory without passing through the
+replica's CPU. Meaning, the replica process only registers its slots with the NIC at start-up and then stays idle, so the replica's NIC and memory act as the active disk that ADP assumes.
+We did not build this within the project's scope: RDMA's one-sided CAS acts on one 8-byte word, while a slot takes at least 24 bytes ($\rR$, $\wR$, the tag) plus the value.
+The performance gains from this would be substantial. As seen with commpass's ABD, whose register fits in 8 bytes, it is 1.4 times faster one-sided and, with 28 clients, triples its throughput (4.2 against 1.35\,Mops/s; 1.1 times on a single hot key).
+Packing the ranks, tag, and a short value into 64 bits, or swapping an 8-byte pointer to the value, would fit the slot in one word.
 
 %=====================================================================================================================
 \needspace{5\baselineskip}
+
 \section{Conclusion}
 
-\inlinecomment{Section is WiP}
-
-CAS on commpass's replicated registers is sufficient to emulate ADP's active disks safely: the emulation keeps a
-constant amount of memory per replica and passed 180\,000 randomised schedules, and the results agree across both
-clusters and both RDMA fabrics. Without contention, an operation takes two rounds and its latency stays stable until
+CAS on commpass's replicated registers is sufficient to emulate ADP's active disks safely. The emulation keeps a constant amount of memory per replica and passed 180\,000 randomised schedules, and the results agree across both
+clusters and both RDMA over RoCE and InfiniBand. Without contention, an operation takes two rounds and its latency stays stable until
 the backend saturates; from there, performance is set by the network path. With kernel bypass, an operation over
 three replicas takes 12\us{} on RDMA, and under load AF\_XDP reaches 83--94\,\% of RDMA, while UDP is bounded by
 the kernel's stack. The fast read halves a read's latency and matches ABD's, and
@@ -425,13 +432,18 @@ hot keys abort each other; a backoff window that resets after every operation wi
 throughput and fairness. Under failures, ADP continues with a majority
 and, without one, stops with an error instead of blocking or returning a wrong value.
 
-By abstracting network implementation details, compass enabled straightforward implementation of ADP as described in the literature while allowing execution on two clusters with distinct hardware configurations and across three backends: the kernel's UDP stack, AF\_XDP, and RDMA over RoCE and InfiniBand.
-This is the main goal of this framework~\cite{fontana}: to provide coordination protocols that
-are simple to implement and evaluate, and efficient across diverse network environments. For research, it enables protocols from the
-literature to be implemented and compared under identical conditions. For industry, it provides a path from an algorithm to a deployable system on kernel-bypass networks without requiring network-specific rewrites.-specific rewrites.
+By abstracting network implementation details, commpass enabled straightforward implementation of ADP close to its
+description in the literature and its execution on two clusters with distinct hardware and three backends: the
+kernel's UDP stack, AF\_XDP, and RDMA over RoCE and InfiniBand. These are the main goals of this framework~\cite{fontana}:
+simplicity in implementing and evaluating protocols, efficiency across diverse network environments, and easy
+extensibility, i.e., adding new network backends.
+For research, it enables protocols from the literature to be implemented
+and compared under identical conditions; for industry, it provides a path from an algorithm to a deployable system on
+widely different networks, without network-specific rewrites.
 
 \bibliographystyle{ACM-Reference-Format}
 \setlength{\bibsep}{0pt}
+\renewcommand{\bibfont}{\fontsize{6.5}{7.5}\selectfont}
 \begin{thebibliography}{10}
 \bibitem{cm05} G.~Chockler and D.~Malkhi. 2005. Active Disk Paxos with infinitely many processes. \emph{Distributed
   Computing} 18, 1, 73--84.
