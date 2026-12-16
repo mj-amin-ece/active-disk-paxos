@@ -193,7 +193,7 @@ git config blame.ignoreRevsFile .git-blame-ignore-revs
 The Python of the tooling is formatted and linted by ruff through the hooks.
 `ruff.toml` at the root sets 120 columns, Python 3.12 and fourteen rule families, with E501 off: the style, the idiom and the likely bugs.
 The shell scripts are checked by shellcheck through its hook, and every `CMakeLists.txt` by cmake-format and cmake-lint.
-The size hook holds every added file to 500 KB, except the papers under `algos/` and the built report `report/adp_report.pdf`.
+The size hook holds every added file to 500 KB, except the papers under `algos/`, the two built reports `report/adp_report.pdf` and `report/short/adp_report.pdf`, and the presentation under `report/slides/`.
 
 The local hooks of the pre-commit stage are these:
 
