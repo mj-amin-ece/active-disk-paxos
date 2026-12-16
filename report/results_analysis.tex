@@ -74,6 +74,57 @@ The protocol is identical on the three backends, which differ only in what one r
     the xl170 (12 to 13\,µs).
 \end{itemize}}{}}{}
 
+\subsection{An open question: the Z-shaped UDP curves}
+\label{sec:udp-open}
+On both testbeds the UDP curves do not climb smoothly. Along its ladder a curve moves right, then at one rung jumps
+up and back to the left, and above that rung it stays low or partly recovers: a Z. On the r320 with one replica, the
+reads fall from 66.9\,kops/s at $6\times4$ (median 373\,µs) to 40.9\,kops/s at $6\times8$ (1\,155\,µs). On the xl170
+they fall from 80.8\,kops/s at $6\times16$ to 46.2 at $6\times32$, then climb back to 65.9 at $6\times64$.
+
+\paragraph{Not contention}
+At those rungs the protocol's counters are the same on the three backends: 2.85 and then 2.87 rounds per operation
+on the r320, 2.92 and then 3.01 on the xl170. Yet AF\_XDP holds or gains (r320: 113.0 to 113.6\,kops/s; xl170: 373
+to 500) and RDMA loses only 6 to 7\,\%. The fall is in the UDP path. One client with no competitor shows it too
+(\cref{tab:udp-floor}): on the r320 with three replicas, going from $N=4$ to $N=16$ keeps exactly two rounds per
+operation, but every one of the 50\,000 operations then takes at least 1\,013\,µs. On the xl170 the same point has
+medians of 462 to 484\,µs and no such floor.
+
+\begin{table}[!tbp]
+\centering\small
+\caption{One client, r320, UDP, three replicas, reads. The percentiles come from the latency dumps.}
+\label{tab:udp-floor}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+$N$ & kops/s & rounds/op & p1 (µs) & p50 (µs) & p99 (µs) \\
+\midrule
+4 & 27.9 & 2.00 & 103 & 136 & 164 \\
+16 & 14.9 & 2.00 & 1\,013 & 1\,056 & 1\,178 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Three candidate causes, none tested}
+\begin{itemize}[nosep]
+  \item \emph{A step that sleeps its full bound.} The benchmark steps the loop with a bound of 1\,ms
+    (\code{STEP\_WAIT} in \code{examples/\allowbreak{}adp\_ycsb.cpp}), and an idle UDP loop polls for 200\,µs, then
+    blocks. If it blocks while replies are already queued and nothing wakes it, the step lasts the whole 1\,ms. The
+    floor at 1.01\,ms fits. AF\_XDP blocks too and shows no floor, so the difference would lie in how the UDP socket
+    signals datagrams that are already queued. The floor appears only on the r320, whose tuned NIC has a single queue
+    with every interrupt on CPU~0.
+  \item \emph{Dropped datagrams.} A reply lost in a full receive queue is sent again after the engine's resend
+    interval, which adapts to the round trip between 200\,µs and 5\,ms. That fits the wide spread of the
+    multi-client falls (r320 at $6\times8$: 0.5 to 1.9\,ms from the 1st to the 99th percentile; xl170 at $6\times32$:
+    2.1 to 8.0\,ms) better than a sharp floor. We recorded neither the kernel's drop counters nor the engine's resends.
+  \item \emph{Late replies.} Each reply beyond the majority still crosses the kernel before it is ignored, which is
+    the hypothesis of the group's 5-page report (\code{report/\allowbreak{}short/}) for the same slowdown in its own
+    campaign. It adds work as $n$ grows, but it cannot explain the fall at $n=1$, where there are no late replies.
+\end{itemize}
+
+\paragraph{The experiment that would settle it}
+Rerun the one-client point of \cref{tab:udp-floor} three ways: with \code{ADP\_SPIN}, which keeps the loop polling
+(if the floor goes, the blocked step causes it); with a shorter step bound; and with the kernel's UDP receive errors
+(\code{nstat}) and the engine's resend count recorded. We did not run them.
+
 \subsection{Contention}
 \label{sec:contention-analysis}
 With 1024 uniformly chosen registers, two in-flight operations rarely share a key. Even so, the two-client local

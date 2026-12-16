@@ -905,12 +905,9 @@ Every run is resumable, and on the r320 it goes through a wrapper that re-tunes 
   \item \textbf{Seven nodes.} The reservation's seven nodes leave 6, 4 and 2 client nodes at $n=1$, 3 and 5. Most
     peaks at $n=1$ and 3 need every client node, so a larger cluster could push them further. UDP at $n=1$ levels off
     from two client nodes on, on both testbeds, and AF\_XDP at $n=1$ on the r320 from three.
-  \item \textbf{Open questions on the r320.} One client at $N=16$ takes about 1\,ms per operation over UDP at
-    $n=3$, nearly every operation alike (a median of 1.05\,ms, a 99th percentile under 1.2\,ms), and a median of 0.9
-    to 1.7\,ms at $n=5$ (\code{results/\allowbreak{}adp/\allowbreak{}groupl-r320-offladder/\allowbreak{}}). On the
-    xl170 the same point takes 460 to 484\,µs at $n=3$. The benchmark loop waits at most 1\,ms per step, and the r320's
-    NIC has a single queue, but we did not test whether they explain it. The step of RoCE and AF\_XDP at one replica
-    (\cref{sec:r320}) is not explained either.
+  \item \textbf{Open questions.} The Z shape of the UDP curves, with its 1\,ms floor on the r320, is not explained:
+    \cref{sec:udp-open} gives the evidence, three candidate causes and the experiment that would settle it. The step
+    of RoCE and AF\_XDP at one replica (\cref{sec:r320}) is not explained either.
   \item \textbf{Failures.} The assignment measures failure-free runs. One failure run (\cref{sec:without}) killed
     one member of three in the middle of a window and two of three in another. We did not measure recovery, a
     member that comes back, or a failure on a cluster.
